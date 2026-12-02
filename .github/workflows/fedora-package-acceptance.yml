@@ -1,0 +1,48 @@
+name: Disposable Fedora RUWAC package acceptance
+on:
+  push:
+    branches: [dm/fedora-package-acceptance]
+permissions:
+  contents: read
+jobs:
+  package-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: registry.fedoraproject.org/fedora@sha256:d679bc1a27b03f6ef411f3dc3864ee5823c5ef4275a6992fe59e1d38e58547d3
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare the disposable Fedora SSH account
+        run: |
+          set -euo pipefail
+          dnf -y install python3 sudo shadow-utils ca-certificates
+          useradd --create-home ruwac-test
+          printf 'ruwac-test ALL=(root) NOPASSWD: /usr/bin/dnf\n' > /etc/sudoers.d/ruwac-test
+          chmod 0440 /etc/sudoers.d/ruwac-test
+      - name: Verify the shared COPR install and maintenance contract
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,subprocess,uuid
+          def invoke(op):
+              ident=str(uuid.uuid4())
+              wire=json.dumps(dict(id=ident,operation=op))
+              result=subprocess.run(
+                  ["runuser","-u","ruwac-test","--","python3","RUWAC/Resources/remote-ruwac-packages.py"],
+                  input=wire,text=True,capture_output=True,check=True,timeout=430)
+              receipt=json.loads(result.stdout)
+              assert receipt["id"]==ident,receipt
+              assert not receipt.get("issue"),receipt
+              print(op,receipt["result"],flush=True)
+              return receipt["result"]
+          assert invoke("inspect")==dict(supported=True,installed=False,managed=False)
+          assert invoke("install")["changed"]
+          assert invoke("inspect")==dict(supported=True,installed=True,managed=True)
+          assert not invoke("maintain")["changed"]
+          subprocess.run(["rpm","-q","ruwac"],check=True)
+          PY
