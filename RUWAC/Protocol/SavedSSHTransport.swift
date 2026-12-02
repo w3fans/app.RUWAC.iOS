@@ -177,6 +177,47 @@ final class SavedSSHTransport: RuwacTransport {
         }
     }
 
+    func inspectRemotePackages() async throws -> RemotePackageStatus {
+        try await exchangePackages(.inspect, timeout: .seconds(45))
+    }
+
+    func applyReviewedPackages(_ review: PackageReview) async throws -> RemotePackageReceipt {
+        guard HostTabIdentity(review.verifiedHost) == HostTabIdentity(host),
+              review.operation != .inspect else { throw RemotePackageError.unsupportedHost }
+        return try await exchangePackages(review.operation, timeout: .seconds(420))
+    }
+
+    private struct PackageRequest: Encodable {
+        let id = UUID().uuidString.lowercased()
+        let operation: String
+    }
+
+    private struct PackageResponse<T: Decodable>: Decodable {
+        let id: String
+        let result: T?
+        let issue: String?
+    }
+
+    private func exchangePackages<T: Decodable>(_ operation: PackageReviewOperation,
+                                                timeout: TimeAmount) async throws -> T {
+        try host.validate(requireUsername: true)
+        guard !host.fingerprint.isEmpty, host.executable == SavedHost.defaultExecutable else {
+            throw RemotePackageError.unsupportedHost
+        }
+        guard let helper = Bundle.main.url(forResource: "remote-ruwac-packages", withExtension: "py") else {
+            throw RemotePackageError.helperUnavailable
+        }
+        let source = try String(contentsOf: helper, encoding: .utf8)
+        let request = PackageRequest(operation: operation.rawValue)
+        let input = try JSONEncoder().encode(request)
+        let data = try await connection.run(input: input, command: "exec python3 -c " + shellQuote(source), timeout: timeout)
+        guard data.count <= 16_384, let receipt = try? JSONDecoder().decode(PackageResponse<T>.self, from: data),
+              receipt.id == request.id else { throw RemotePackageError.unconfirmed }
+        if let result = receipt.result, receipt.issue == nil { return result }
+        if receipt.result == nil, let issue = receipt.issue { throw RemotePackageError.remote(issue) }
+        throw RemotePackageError.unconfirmed
+    }
+
     func pickerTransport(on route: SavedHost) throws -> PaneChannel {
         var expected = host
         expected.socket = route.socket
