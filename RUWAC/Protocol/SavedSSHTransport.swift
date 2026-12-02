@@ -111,10 +111,11 @@ final class SavedSSHTransport: RuwacTransport {
         let socket: String
         var allowsTerminalInput = false
         var allowsThreadPicker = false
+        var allowsShellWindow = false
 
         func exchange(_ frame: Data) async throws -> Data {
             try await session.exchange(frame, allowsTerminalInput: allowsTerminalInput, allowsThreadPicker: allowsThreadPicker,
-                                       command: session.requestCommand(socket: socket))
+                                       allowsShellWindow: allowsShellWindow, command: session.requestCommand(socket: socket))
         }
     }
 
@@ -122,11 +123,13 @@ final class SavedSSHTransport: RuwacTransport {
         try await exchange(frame, allowsTerminalInput: allowsTerminalInput, command: command)
     }
 
-    private func exchange(_ frame: Data, allowsTerminalInput: Bool, allowsThreadPicker: Bool = false, command: String) async throws -> Data {
+    private func exchange(_ frame: Data, allowsTerminalInput: Bool, allowsThreadPicker: Bool = false,
+                          allowsShellWindow: Bool = false, command: String) async throws -> Data {
         try host.validate(requireUsername: true)
         guard !host.fingerprint.isEmpty else { throw SavedSSHError.hostKeyUnavailable }
         let request = try JSONDecoder().decode(RuwacRequest.self, from: ProtocolFrame.decode(frame))
-        guard request.version == 0, permits(request, allowsTerminalInput: allowsTerminalInput, allowsThreadPicker: allowsThreadPicker) else {
+        guard request.version == 0, permits(request, allowsTerminalInput: allowsTerminalInput,
+                                             allowsThreadPicker: allowsThreadPicker, allowsShellWindow: allowsShellWindow) else {
             throw SavedSSHError.remoteFailure
         }
         let input = try JSONEncoder().encode(request)
@@ -219,13 +222,22 @@ final class SavedSSHTransport: RuwacTransport {
     }
 
     func pickerTransport(on route: SavedHost) throws -> PaneChannel {
+        try validateWindowRoute(route)
+        return PaneChannel(session: self, socket: route.socket, allowsThreadPicker: true)
+    }
+
+    func shellWindowTransport(on route: SavedHost) throws -> PaneChannel {
+        try validateWindowRoute(route)
+        return PaneChannel(session: self, socket: route.socket, allowsShellWindow: true)
+    }
+
+    private func validateWindowRoute(_ route: SavedHost) throws {
         var expected = host
         expected.socket = route.socket
         guard HostTabIdentity(expected) == HostTabIdentity(route), !route.socket.isEmpty,
               host.socket.isEmpty || host.socket.utf8.elementsEqual(route.socket.utf8) else {
             throw ThreadPickerError.unknownRoute
         }
-        return PaneChannel(session: self, socket: route.socket, allowsThreadPicker: true)
     }
 
     func resolvedPaneHost() async throws -> SavedHost {
@@ -288,15 +300,18 @@ final class SavedSSHTransport: RuwacTransport {
         "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private func permits(_ request: RuwacRequest, allowsTerminalInput: Bool, allowsThreadPicker: Bool) -> Bool {
+    private func permits(_ request: RuwacRequest, allowsTerminalInput: Bool,
+                         allowsThreadPicker: Bool, allowsShellWindow: Bool) -> Bool {
         if request.method == .sendText || request.method == .sendKey {
             return allowsTerminalInput && permitsInput(request)
         }
         if request.method == .openPicker {
-            guard allowsThreadPicker, let operation = request.operation, UUID(uuidString: operation) != nil,
+            guard let operation = request.operation, UUID(uuidString: operation) != nil,
                   let session = request.params.session, session.wholeMatch(of: /session_[0-9a-fA-F]{32}/) != nil else {
                 return false
             }
+            if allowsShellWindow, request.params == .init(session: session) { return true }
+            guard allowsThreadPicker else { return false }
             return ThreadProvider.allCases.contains { provider in
                 request.params == .init(session: session, name: provider.windowTitle, argv: provider.arguments)
             }

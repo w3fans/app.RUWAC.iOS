@@ -28,6 +28,12 @@ struct RuwacWindow: Decodable, Identifiable {
     let id: String
     let name: String
     let panes: [String]
+    let activePane: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, panes
+        case activePane = "active_pane"
+    }
 }
 
 struct RuwacPane: Decodable, Identifiable, Hashable {
@@ -72,7 +78,41 @@ struct RuwacClient: Sendable {
                 guard let pane = panesByID[id]?.first, pane.window == window.id else { return nil }
                 return pane
             }
-            return members.isEmpty ? nil : SessionWindow(id: window.id, name: window.name, panes: members)
+            return members.isEmpty ? nil : SessionWindow(id: window.id, name: window.name, panes: members,
+                                                          activePane: window.activePane)
+        }
+    }
+
+    func nextWindow(in session: RuwacSession, from pane: RuwacPane) async throws -> (RuwacPane, String)? {
+        let windows = try await inventory(in: session)
+        guard let current = windows.firstIndex(where: { $0.id == pane.window && $0.panes.contains(pane) }) else {
+            throw WindowNavigationError.changed
+        }
+        guard windows.count > 1 else { return nil }
+        let next = windows[(current + 1) % windows.count]
+        guard let active = next.panes.first(where: { $0.id == next.activePane }) ?? next.panes.first else {
+            throw WindowNavigationError.changed
+        }
+        return (active, next.name.isEmpty ? next.id : next.name)
+    }
+
+    func createShellWindow(in session: RuwacSession, from pane: RuwacPane, operation: UUID) async throws -> RuwacPane {
+        let windows = try await inventory(in: session)
+        guard windows.contains(where: { $0.id == pane.window }) else { throw WindowNavigationError.changed }
+        do {
+            let opened: ThreadPickerResult = try await request(.openPicker, .init(session: session.id),
+                                                               operation: operation.uuidString)
+            guard opened.window.wholeMatch(of: /window_[0-9a-fA-F]{32}/) != nil,
+                  opened.pane.wholeMatch(of: /pane_[0-9a-fA-F]{32}/) != nil,
+                  !windows.contains(where: { $0.id == opened.window }), opened.pid > 0 else {
+                throw WireError.invalidReply
+            }
+            let pane = RuwacPane(id: opened.pane, window: opened.window, ended: false)
+            let current = try await terminalJob(session: session, pane: pane)
+            guard current.pid == opened.pid else { throw WireError.invalidReply }
+            return RuwacPane(id: pane.id, window: pane.window, ended: current.ended)
+        } catch {
+            throw WindowNavigationError.unconfirmed
         }
     }
 
@@ -254,6 +294,18 @@ struct SessionWindow: Identifiable {
     let id: String
     let name: String
     let panes: [RuwacPane]
+    let activePane: String?
+}
+
+enum WindowNavigationError: LocalizedError {
+    case changed, unconfirmed
+
+    var errorDescription: String? {
+        switch self {
+        case .changed: "This window changed. Refresh Sessions and choose it again."
+        case .unconfirmed: "The new window couldn’t be confirmed. Check Sessions before creating another."
+        }
+    }
 }
 
 struct RuwacRequest: Codable {
