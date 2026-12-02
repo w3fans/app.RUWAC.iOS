@@ -16,10 +16,10 @@ final class LongFormPaneSpeech: PaneSpeechSession {
     private let continuation: AsyncStream<AnalyzerInput>.Continuation
     private var reading: Task<Void, Never>?
     private var finalizing: Task<Void, Never>?
-    private let onFinish: (Bool) -> Void
+    private let onFinish: @MainActor @Sendable (Bool) -> Void
 
     private init(analyzer: SpeechAnalyzer, continuation: AsyncStream<AnalyzerInput>.Continuation,
-                 onFinish: @escaping (Bool) -> Void) {
+                 onFinish: @escaping @MainActor @Sendable (Bool) -> Void) {
         self.analyzer = analyzer
         self.continuation = continuation
         self.onFinish = onFinish
@@ -32,8 +32,8 @@ final class LongFormPaneSpeech: PaneSpeechSession {
     }
 
     static func start(_ transcriber: SpeechTranscriber, input: AVAudioInputNode, format: AVAudioFormat,
-                      update: @escaping (String) -> Void,
-                      finish: @escaping (Bool) -> Void) async throws -> LongFormPaneSpeech {
+                      update: @escaping @MainActor @Sendable (String) -> Void,
+                      finish: @escaping @MainActor @Sendable (Bool) -> Void) async throws -> LongFormPaneSpeech {
         if let assets = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             try await assets.downloadAndInstall()
         }
