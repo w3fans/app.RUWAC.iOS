@@ -94,6 +94,7 @@ final class PaneDictation: PaneAudioParticipant {
                 }
                 longForm = session
             } else {
+                guard attempt == id, !Task.isCancelled else { suspend(); return }
                 guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable,
                       recognizer.supportsOnDeviceRecognition else {
                     finish(issue: "On-device dictation is unavailable for this language or device.")

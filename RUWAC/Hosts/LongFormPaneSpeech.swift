@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import CoreMedia
+import Foundation
 import Speech
 
 @MainActor
