@@ -19,6 +19,7 @@ final class PaneDictation: PaneAudioParticipant {
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var recognizer: SFSpeechRecognizer?
     @ObservationIgnored private var recognition: SFSpeechRecognitionTask?
+    @ObservationIgnored private var longForm: (any PaneSpeechSession)?
     @ObservationIgnored private var deadline: Task<Void, Never>?
     @ObservationIgnored private var audioSessionActive = false
 
@@ -38,10 +39,6 @@ final class PaneDictation: PaneAudioParticipant {
             return
         }
         #endif
-        guard let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition else {
-            issue = "On-device dictation is unavailable for this language or device."
-            return
-        }
         PaneAudioFocus.shared.claim(self)
         let id = UUID()
         attempt = id
@@ -64,11 +61,6 @@ final class PaneDictation: PaneAudioParticipant {
             finish(issue: "Allow microphone access in Settings to dictate a draft.")
             return
         }
-        guard recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
-            finish(issue: "On-device dictation is currently unavailable.")
-            return
-        }
-
         do {
             let audio = AVAudioSession.sharedInstance()
             try audio.setCategory(.record, mode: .measurement)
@@ -83,15 +75,39 @@ final class PaneDictation: PaneAudioParticipant {
                 return
             }
 
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.requiresOnDeviceRecognition = true
-            request.shouldReportPartialResults = true
-            self.request = request
-            self.recognizer = recognizer
-            self.engine = engine
             transcript = ""
-            input.installTap(onBus: 0, bufferSize: 1_024, format: format, block: AudioSink(request).tap)
-            recognition = recognizer.recognitionTask(with: request, resultHandler: resultHandler(for: id))
+            if #available(iOS 26.0, *),
+               let transcriber = await LongFormPaneSpeech.supportedTranscriber(for: .current) {
+                guard attempt == id, !Task.isCancelled else { suspend(); return }
+                let session = try await LongFormPaneSpeech.start(transcriber, input: input, format: format) { [weak self] value in
+                    guard let self, self.attempt == id else { return }
+                    self.transcript = value
+                } finish: { [weak self] success in
+                    guard let self, self.attempt == id else { return }
+                    self.finish(issue: success ? (self.transcript.isEmpty ? "No speech was detected." : nil)
+                                               : "Dictation ended early. Review any captured speech.")
+                }
+                guard attempt == id, !Task.isCancelled else {
+                    input.removeTap(onBus: 0)
+                    session.cancel()
+                    return
+                }
+                longForm = session
+            } else {
+                guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable,
+                      recognizer.supportsOnDeviceRecognition else {
+                    finish(issue: "On-device dictation is unavailable for this language or device.")
+                    return
+                }
+                let request = SFSpeechAudioBufferRecognitionRequest()
+                request.requiresOnDeviceRecognition = true
+                request.shouldReportPartialResults = true
+                self.request = request
+                self.recognizer = recognizer
+                input.installTap(onBus: 0, bufferSize: 1_024, format: format, block: AudioSink(request).tap)
+                recognition = recognizer.recognitionTask(with: request, resultHandler: resultHandler(for: id))
+            }
+            self.engine = engine
             engine.prepare()
             try engine.start()
             phase = .recording
@@ -110,6 +126,7 @@ final class PaneDictation: PaneAudioParticipant {
         phase = .finishing
         stopAudio()
         request?.endAudio()
+        longForm?.finishInput()
         deadline?.cancel()
         deadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
@@ -163,6 +180,8 @@ final class PaneDictation: PaneAudioParticipant {
         stopAudio()
         recognition?.cancel()
         recognition = nil
+        longForm?.cancel()
+        longForm = nil
         request = nil
         recognizer = nil
         self.issue = issue
