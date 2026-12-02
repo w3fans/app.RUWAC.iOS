@@ -1,0 +1,44 @@
+name: Linux RUWAC PTY acceptance
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  paste-bytes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: swift:6.2.3-noble@sha256:6dd90eb2359663a2cde8f03e9951f488b23134b3b8fce20e9dcb6cada75dd803
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Linux acceptance dependencies
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl python3-venv
+      - name: Fetch and verify the Linux engine fixture
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          package=ruwac_0.4.96-1_amd64.deb
+          curl --fail --location --silent --show-error --retry 2 --max-time 60 \
+            --output "$package" "https://github.com/w3fans/RUWAC/releases/download/v0.4.96/$package"
+          echo "4298aa45c422f10c6e9fdd7594a9b5e4bb62c24470a4a375e9a4c2fa633aeb3f  $package" | sha256sum --check
+          dpkg-deb --extract "$package" ruwac-fixture
+      - name: Verify daemon paste and Enter delivery
+        run: python3 tests/check_real_paste.py "$RUNNER_TEMP/ruwac-fixture/usr/bin/ruwac"
+      - name: Prepare the loopback SSH fixture
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ssh-venv"
+          "$RUNNER_TEMP/ssh-venv/bin/python" -m pip install --disable-pip-version-check 'paramiko==4.0.0'
+      - name: Verify the native Swift SSH client against the released daemon
+        run: |
+          "$RUNNER_TEMP/ssh-venv/bin/python" tests/check_linux_ssh.py \
+            --build-dir "$RUNNER_TEMP/swift-ssh" \
+            --live-input --live-daemon "$RUNNER_TEMP/ruwac-fixture/usr/bin/ruwac"

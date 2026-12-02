@@ -108,10 +108,12 @@ final class HostCatalog {
     }
 
     private func discardPassword(for host: SavedHost, unlessMatching replacement: SavedHost?) throws {
+        #if os(iOS)
         guard SavedHostPassword.canStore(host) else { return }
         if let replacement, SavedHostPassword.canStore(replacement),
            SavedHostPassword.Scope(host) == SavedHostPassword.Scope(replacement) { return }
         try SavedHostPassword.forget(host)
+        #endif
     }
 
     private func indexOfReviewedHost(_ host: SavedHost) throws -> Int {
