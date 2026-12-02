@@ -18,7 +18,9 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         try tapWhenReady(app.buttons["Connection Tabs"])
         try tapWhenReady(app.buttons["open-host-second-fixture"])
         XCTAssertTrue(app.buttons["host-tab-second-fixture"].isSelected)
-        XCTAssertFalse(draft.exists)
+        XCTAssertTrue(app.buttons["Discover Sessions"].waitForExistence(timeout: 12))
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: draft)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 12), .completed)
         try tapWhenReady(app.buttons["host-tab-ssh-fixture"])
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         XCTAssertEqual(draft.value as? String, "unsent agent draft")
@@ -214,6 +216,51 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         XCTAssertTrue(waitForLabel(output, containing: "SSH running pane output"))
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         XCTAssertEqual(draft.value as? String, "keep this with a")
+        XCTAssertFalse(app.secureTextFields["ssh-password"].exists)
+    }
+
+    @MainActor
+    func testRemotePackageMaintenanceWaitsForExplicitApproval() throws {
+        let fixture = try Fixture.read()
+        let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "package-fixture",
+                                    executable: "ruwac")
+        let packages = app.buttons["RUWAC Packages"]
+        for _ in 0..<2 where !packages.exists { app.swipeUp() }
+        try tapWhenReady(packages)
+        try signIn(app, password: fixture.password)
+        let review = app.buttons["Review Package Maintenance"]
+        try tapWhenReady(review)
+        try tapWhenReady(app.buttons["Cancel"])
+        let receipt = app.staticTexts["RUWAC packages are current (fixture)."]
+        XCTAssertFalse(receipt.exists)
+        try tapWhenReady(review)
+        try tapWhenReady(app.buttons["Maintain RUWAC Packages"])
+        XCTAssertTrue(receipt.waitForExistence(timeout: 12))
+    }
+
+    @MainActor
+    func testNextAndReviewedNewWindowPreserveTheOriginalDraft() throws {
+        let fixture = try Fixture.read()
+        let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "shell-window")
+        try tapWhenReady(app.buttons["Discover Sessions"])
+        try signIn(app, password: fixture.password)
+        try tapWhenReady(app.buttons["SSH fixture session"])
+        try tapWhenReady(app.buttons["pane_" + String(repeating: "2", count: 32)])
+        let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
+        try tapWhenReady(draft)
+        draft.typeText("unsent window draft")
+        let windows = app.buttons["Windows"]
+        try tapWhenReady(windows)
+        try tapWhenReady(app.buttons["Next Window"])
+        XCTAssertTrue(app.navigationBars["SSH shell window"].waitForExistence(timeout: 12))
+        try tapWhenReady(windows)
+        try tapWhenReady(app.buttons["Next Window"])
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        XCTAssertEqual(draft.value as? String, "unsent window draft")
+        try tapWhenReady(windows)
+        try tapWhenReady(app.buttons["New Window"])
+        try tapWhenReady(app.buttons["Open New Window"])
+        XCTAssertTrue(waitForLabel(app.staticTexts["snapshot-output"], containing: "Reviewed new shell"))
         XCTAssertFalse(app.secureTextFields["ssh-password"].exists)
     }
 
@@ -494,7 +541,7 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
     @MainActor
     private func openSavedHost(fixture: Fixture, fingerprint: String, username: String,
                                dictationTranscript: String? = nil, secondHost: Bool = false,
-                               attachment: String? = nil) throws -> XCUIApplication {
+                               attachment: String? = nil, executable: String = "/fixture/ruwac") throws -> XCUIApplication {
         let catalog = UUID().uuidString
         let scope = catalog.replacingOccurrences(of: "-", with: "").lowercased()
         func account(_ username: String) -> String {
@@ -502,7 +549,7 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         }
         let host: [String: Any] = [
             "id": "ssh-fixture", "name": "SSH fixture host", "hostname": "127.0.0.1", "port": fixture.port,
-            "username": account(username), "auth": "PASSWORD", "fingerprint": fingerprint, "executable": "/fixture/ruwac",
+            "username": account(username), "auth": "PASSWORD", "fingerprint": fingerprint, "executable": executable,
             "socket": fixture.catalogSocket ?? "/fixture/socket path",
         ]
         var hosts = [host]
