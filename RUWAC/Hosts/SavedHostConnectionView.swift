@@ -107,6 +107,11 @@ struct SavedHostConnectionView: View {
                 }
             }
             Section("Manage saved host") {
+                if !host.fingerprint.isEmpty, !host.username.isEmpty, host.executable == SavedHost.defaultExecutable {
+                    NavigationLink(value: RemotePackagesDestination.packages) {
+                        Label("RUWAC Packages", systemImage: "shippingbox")
+                    }
+                }
                 Button("Edit Host", systemImage: "pencil", action: editHost)
                     .accessibilityIdentifier(tabActive ? "edit-saved-host" : "")
                 Button(role: .destructive, action: removeHost) {
@@ -129,6 +134,9 @@ struct SavedHostConnectionView: View {
         }
         .navigationDestination(for: AgentDashboardDestination.self) { _ in
             AgentDashboard(host: host, workspace: workspace, tabActions: tabActions)
+        }
+        .navigationDestination(for: RemotePackagesDestination.self) { _ in
+            RemotePackagesView(host: host, access: access)
         }
         .navigationDestination(for: RuwacSession.self) { session in
             SavedSessionInventoryView(host: host, workspace: workspace, session: session, tabActions: tabActions)
