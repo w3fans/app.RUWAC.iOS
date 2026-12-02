@@ -13,6 +13,7 @@ final class SavedPaneMemory {
     var colors = true
     var live = true
     var deliveryNotice: String?
+    var unconfirmedWindow = false
 }
 
 @MainActor
@@ -92,6 +93,9 @@ private struct SavedTerminalPaneView: View {
     @State private var passwordPrompt = false
     @State private var showingThreads = false
     @State private var showingSessions = false
+    @State private var confirmingWindow = false
+    @State private var windowRequest: WindowRequest?
+    @State private var windowNote: String?
     @State private var didStart = false
     @State private var failure: String?
     @State private var checkedOutputAvailable = false
@@ -124,14 +128,22 @@ private struct SavedTerminalPaneView: View {
         let socket: String
     }
 
+    private struct WindowRequest: Identifiable {
+        enum Kind { case next, shell }
+        let id = UUID()
+        let kind: Kind
+        let route: SavedHost
+        let connection: SavedSSHTransport
+    }
+
     private var canPickSession: Bool {
-        transport != nil && !memory.attachingImage && pending == nil && !confirming && !passwordPrompt && tabActive && scenePhase == .active
+        transport != nil && !memory.attachingImage && pending == nil && windowRequest == nil && !confirming && !passwordPrompt && tabActive && scenePhase == .active
     }
 
     private var inputEnabled: Bool {
         !memory.attachingImage &&
         transport != nil && job?.acceptsInput == true && failure == nil &&
-        memory.snapshot?.ended == false && memory.deliveryNotice == nil && pending == nil && tabActive && scenePhase == .active &&
+        memory.snapshot?.ended == false && memory.deliveryNotice == nil && pending == nil && windowRequest == nil && tabActive && scenePhase == .active &&
         transcriptReview == nil && dictation.phase == .idle && dictation.transcript.isEmpty
     }
 
@@ -177,6 +189,10 @@ private struct SavedTerminalPaneView: View {
             guard let pending else { return }
             await deliver(pending)
         }
+        .task(id: windowRequest?.id) {
+            guard let windowRequest else { return }
+            await openWindow(windowRequest)
+        }
         .task(id: transcriptReview) {
             guard let transcriptReview else { return }
             await reviewDictationTarget(transcriptReview)
@@ -201,6 +217,7 @@ private struct SavedTerminalPaneView: View {
                 checkedOutputAvailable = false
                 passwordPrompt = false
                 confirming = false
+                confirmingWindow = false
                 proposed = nil
             }
         }
@@ -235,6 +252,12 @@ private struct SavedTerminalPaneView: View {
         }
         .sheet(isPresented: $showingThreads) {
             SavedThreadsView(host: host, workspace: workspace, tabActions: tabActions)
+        }
+        .confirmationDialog("Open a new shell window?", isPresented: $confirmingWindow, titleVisibility: .visible) {
+            Button("Open New Window") { requestWindow(.shell) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Open a blank window in \(session.name) on \(host.login). The current terminal and its draft stay open.")
         }
         .confirmationDialog("Send to this terminal?", isPresented: $confirming, titleVisibility: .visible) {
             Button(confirmationTitle, action: confirmSend)
@@ -390,7 +413,18 @@ private struct SavedTerminalPaneView: View {
                 Button("I checked the terminal") { memory.deliveryNotice = nil }
                     .disabled(!checkedOutputAvailable || transport == nil || job?.acceptsInput != true)
             }
+            if let windowNote { Text(verbatim: windowNote).font(.footnote).foregroundStyle(.secondary) }
+            if memory.unconfirmedWindow && windowRequest == nil {
+                Button("I checked Sessions") { memory.unconfirmedWindow = false; windowNote = nil }
+            }
             HStack {
+                Menu("Windows", systemImage: "rectangle.on.rectangle") {
+                    Button("Next Window") { requestWindow(.next) }
+                    Button("New Window") { confirmingWindow = true }
+                        .disabled(memory.unconfirmedWindow)
+                }
+                .labelStyle(.iconOnly)
+                .disabled(!canPickSession || memory.observedHost?.socket.isEmpty != false)
                 Button("Sessions", systemImage: "rectangle.stack", action: showSessions)
                     .disabled(!canPickSession)
                     .accessibilityIdentifier("terminal-sessions")
@@ -493,6 +527,44 @@ private struct SavedTerminalPaneView: View {
         if let transport, access.current(for: host) === transport { access.disconnect() }
         transport = nil
         job = nil
+    }
+
+    private func requestWindow(_ kind: WindowRequest.Kind) {
+        guard canPickSession, let route = memory.observedHost, !route.socket.isEmpty, let transport else { return }
+        if case .shell = kind, memory.unconfirmedWindow { return }
+        suspendDictation()
+        drafting = false
+        windowNote = nil
+        windowRequest = WindowRequest(kind: kind, route: route, connection: transport)
+    }
+
+    private func openWindow(_ request: WindowRequest) async {
+        defer { if windowRequest?.id == request.id { windowRequest = nil } }
+        do {
+            switch request.kind {
+            case .next:
+                let client = RuwacClient(transport: SavedSSHTransport.PaneChannel(session: request.connection,
+                                                                                 socket: request.route.socket))
+                guard let (pane, title) = try await client.nextWindow(in: session, from: terminal.pane) else {
+                    windowNote = "No other window in this session."
+                    return
+                }
+                try Task.checkCancellation()
+                selectTerminal(.init(session: session, terminal: TerminalSelection(pane: pane, title: title)))
+            case .shell:
+                let client = RuwacClient(transport: try request.connection.shellWindowTransport(on: request.route))
+                memory.unconfirmedWindow = true
+                let pane = try await client.createShellWindow(in: session, from: terminal.pane, operation: request.id)
+                try Task.checkCancellation()
+                memory.unconfirmedWindow = false
+                selectTerminal(.init(session: session, terminal: TerminalSelection(pane: pane, title: "New Shell")))
+            }
+        } catch {
+            if let error = error as? WindowNavigationError, case .changed = error {
+                memory.unconfirmedWindow = false
+            }
+            if !Task.isCancelled { windowNote = error.localizedDescription }
+        }
     }
 
     private func refresh() {

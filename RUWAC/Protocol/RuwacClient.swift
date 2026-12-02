@@ -85,7 +85,7 @@ struct RuwacClient: Sendable {
 
     func nextWindow(in session: RuwacSession, from pane: RuwacPane) async throws -> (RuwacPane, String)? {
         let windows = try await inventory(in: session)
-        guard let current = windows.firstIndex(where: { $0.id == pane.window && $0.panes.contains(pane) }) else {
+        guard let current = windows.firstIndex(where: { $0.id == pane.window && $0.panes.contains(where: { $0.id == pane.id }) }) else {
             throw WindowNavigationError.changed
         }
         guard windows.count > 1 else { return nil }
@@ -98,7 +98,9 @@ struct RuwacClient: Sendable {
 
     func createShellWindow(in session: RuwacSession, from pane: RuwacPane, operation: UUID) async throws -> RuwacPane {
         let windows = try await inventory(in: session)
-        guard windows.contains(where: { $0.id == pane.window }) else { throw WindowNavigationError.changed }
+        guard windows.contains(where: { $0.id == pane.window && $0.panes.contains(where: { $0.id == pane.id }) }) else {
+            throw WindowNavigationError.changed
+        }
         do {
             let opened: ThreadPickerResult = try await request(.openPicker, .init(session: session.id),
                                                                operation: operation.uuidString)
