@@ -33,7 +33,7 @@ jobs:
               ident=str(uuid.uuid4())
               wire=json.dumps(dict(id=ident,operation=op))
               result=subprocess.run(
-                  ["runuser","-u","ruwac-test","--","python3","RUWAC/Resources/remote-ruwac-packages.py"],
+                  ["sudo","-n","-u","ruwac-test","--","python3","RUWAC/Resources/remote-ruwac-packages.py"],
                   input=wire,text=True,capture_output=True,check=True,timeout=430)
               receipt=json.loads(result.stdout)
               assert receipt["id"]==ident,receipt
