@@ -90,7 +90,8 @@ struct RuwacClient: Sendable {
         }
         guard windows.count > 1 else { return nil }
         let next = windows[(current + 1) % windows.count]
-        guard let active = next.panes.first(where: { $0.id == next.activePane }) ?? next.panes.first else {
+        guard let active = next.panes.first(where: { $0.id == next.activePane })
+            ?? next.panes.first(where: { !$0.ended }) ?? next.panes.first else {
             throw WindowNavigationError.changed
         }
         return (active, next.name.isEmpty ? next.id : next.name)

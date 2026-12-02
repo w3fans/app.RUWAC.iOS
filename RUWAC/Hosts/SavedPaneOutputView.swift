@@ -253,7 +253,7 @@ private struct SavedTerminalPaneView: View {
         .sheet(isPresented: $showingThreads) {
             SavedThreadsView(host: host, workspace: workspace, tabActions: tabActions)
         }
-        .confirmationDialog("Open a new shell window?", isPresented: $confirmingWindow, titleVisibility: .visible) {
+        .alert("Open a new shell window?", isPresented: $confirmingWindow) {
             Button("Open New Window") { requestWindow(.shell) }
             Button("Cancel", role: .cancel) {}
         } message: {

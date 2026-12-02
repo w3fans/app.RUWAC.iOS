@@ -63,8 +63,7 @@ struct RemotePackagesView: View {
             }
         }
         .navigationBarBackButtonHidden(active != nil)
-        .confirmationDialog("Run the reviewed package operation?", isPresented: $confirming,
-                            titleVisibility: .visible, presenting: reviewed) { pending in
+        .alert("Run the reviewed package operation?", isPresented: $confirming, presenting: reviewed) { pending in
             Button(pending.review.operation == .install ? "Install RUWAC" : "Maintain RUWAC Packages") {
                 guard scenePhase == .active, active == nil, reviewed?.id == pending.id else { return }
                 reviewed = nil
