@@ -103,6 +103,10 @@ PHONE_KEY_ENROLL = (b"exec python3 -c '" + PHONE_KEY_HELPER.read_bytes().replace
                     if PHONE_KEY_HELPER.is_file() else None)
 PHONE_KEY_VERIFY = b"printf 'RUWAC_KEY_VERIFIED\\n'"
 PHONE_KEY_ACCOUNT = "enroll-phone-key"
+PACKAGE_HELPER = PHONE_KEY_HELPER.with_name("remote-ruwac-packages.py")
+PACKAGE_COMMAND = (b"exec python3 -c '" + PACKAGE_HELPER.read_bytes().replace(b"'", b"'\\''") + b"'"
+                   if PACKAGE_HELPER.is_file() else None)
+
 
 
 DASHBOARD_USERS = {"dashboard-live", "dashboard-tabs", "dashboard-replaced", "dashboard-reconnect"}
@@ -154,7 +158,7 @@ class Fixture(paramiko.ServerInterface):
         if separator and not re.fullmatch(r"[a-fA-F0-9]{32}", run_id):
             self.audit("password", username=username, accepted=False)
             return paramiko.AUTH_FAILED
-        allowed = username in {USERNAME, "refresh-ui", "picker-ui", "wrong-pin", "oversized", "wrong-id", "legacy", "wrong-pane", "connection-scope", "picker-launch"} | INTERACTIVE | IMAGE_USERS
+        allowed = username in {USERNAME, "refresh-ui", "picker-ui", "wrong-pin", "oversized", "wrong-id", "legacy", "wrong-pane", "connection-scope", "picker-launch", "shell-window", "package-fixture"} | INTERACTIVE | IMAGE_USERS
         if username == PHONE_KEY_ACCOUNT:
             allowed = self.key_home is not None
         if username == "live-paste":
@@ -192,7 +196,9 @@ class Fixture(paramiko.ServerInterface):
         is_thread_command = thread_fixture is not None and command == thread_fixture.command
         event_id = relay_request(command, SOCKET) if self.username == "output-events" and command != COMMAND else None
         key_command = command if self.username == PHONE_KEY_ACCOUNT and command in {PHONE_KEY_ENROLL, PHONE_KEY_VERIFY} else None
-        accepted = command == COMMAND or is_thread_command or event_id is not None or image_command is not None or key_command is not None
+        package_command = self.username == "package-fixture" and command == PACKAGE_COMMAND
+        accepted = (command == COMMAND or is_thread_command or event_id is not None
+                    or image_command is not None or key_command is not None or package_command)
         is_route_probe = False
         if not accepted and thread_fixture is not None:
             route_probe = (br"""if [ "${RUWAC_SOCKET+x}" = x ]; then printf '%s\000' "$RUWAC_SOCKET"; else """
@@ -202,12 +208,12 @@ class Fixture(paramiko.ServerInterface):
         self.audit("exec", accepted=accepted, username=self.username)
         if accepted:
             with self.command_ready:
-                self.commands[channel.get_id()] = (is_thread_command, event_id, is_route_probe, image_command, key_command)
+                self.commands[channel.get_id()] = (is_thread_command, event_id, is_route_probe, image_command, key_command, package_command)
                 self.command_ready.notify_all()
         return accepted
 
 
-INTERACTIVE.update({"changed-after-paste", "lost-enter", "key-confirmation"})
+INTERACTIVE.update({"changed-after-paste", "lost-enter", "key-confirmation", "shell-window"})
 
 
 class Terminal:
@@ -318,25 +324,28 @@ def discovery_reply(query, username, audit, terminal, threads=None):
                 result = terminal.request(method, params, username, None)
         return {"version": 0, "id": query["id"], "result": result}, 0
     operation = query.get("idempotency_key")
-    if username == "picker-launch" and method == "window.create":
+    if username in {"picker-launch", "shell-window"} and method == "window.create":
         assert query["version"] == 0 and uuid.UUID(operation)
-        assert params == {"session": SESSION_ID, "name": "Codex Resume", "argv": ["codex", "resume", "--all"]}
+        if username == "picker-launch":
+            assert params == {"session": SESSION_ID, "name": "Codex Resume", "argv": ["codex", "resume", "--all"]}
+        else:
+            assert params == {"session": SESSION_ID}
         with terminal.lock:
             assert terminal.picker_receipt in {None, operation}
             terminal.picker_receipt = operation
         audit("request", method=method, session=SESSION_ID, username=username)
         result = {"pane": PICKER_PANE, "window": PICKER_WINDOW, "pid": 909}
         return {"version": 0, "id": query["id"], "result": result}, 0
-    if username == "picker-launch" and params.get("pane") == PICKER_PANE:
+    if username in {"picker-launch", "shell-window"} and params.get("pane") == PICKER_PANE:
         assert terminal.picker_receipt
         assert method in {"job.query", "pane.capture"}
         audit("request", method=method, pane=PICKER_PANE, username=username)
         if method == "job.query":
             result = {"session": SESSION_ID, "window": PICKER_WINDOW, "pane": PICKER_PANE,
                       "pid": 909, "started_ms": 1234, "phase": "running", "pane_ended": False,
-                      "foreground": {"pid": 909, "command": "codex"}}
+                       "foreground": {"pid": 909, "command": "codex" if username == "picker-launch" else "bash"}}
         else:
-            result = {"pane": PICKER_PANE, "text": "Reviewed provider picker", "ended": False,
+            result = {"pane": PICKER_PANE,  "text": "Reviewed provider picker" if username == "picker-launch" else "Reviewed new shell", "ended": False,
                       "buffer": "active", "format": params.get("format", "plain")}
         return {"version": 0, "id": query["id"], "result": result}, 0
     if username == "picker-ui" and operation is None:
@@ -445,7 +454,7 @@ def serve_channel(channel, fixture, audit):
                 channel_id = channel.get_id()
                 if not fixture.command_ready.wait_for(lambda: channel_id in fixture.commands, timeout=5):
                     return
-                is_thread_command, event_id, is_route_probe, image_command, key_command = fixture.commands.pop(channel_id)
+                is_thread_command, event_id, is_route_probe, image_command, key_command, package_command = fixture.commands.pop(channel_id)
             if event_id is not None:
                 terminal.stream_events(channel, event_id)
                 return
@@ -454,6 +463,18 @@ def serve_channel(channel, fixture, audit):
             with channel.makefile("rb") as incoming:
                 body = incoming.read(limit + 1)
             assert len(body) <= limit
+            if package_command:
+                package = json.loads(body)
+                assert set(package) == {"id", "operation"} and str(uuid.UUID(package["id"])) == package["id"]
+                operation = package["operation"]
+                assert operation in {"inspect", "maintain"}
+                audit("package_request", username=fixture.username, operation=operation)
+                result = {"supported": True, "installed": True, "managed": True} if operation == "inspect" else {
+                    "status": "RUWAC packages are current (fixture).", "changed": False
+                }
+                channel.sendall(json.dumps({"id": package["id"], "result": result}).encode() + b"\n")
+                channel.send_exit_status(0)
+                return
             if key_command is not None:
                 if key_command == PHONE_KEY_VERIFY:
                     assert not body
