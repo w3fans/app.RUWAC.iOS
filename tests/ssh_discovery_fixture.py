@@ -343,10 +343,16 @@ def discovery_reply(query, username, audit, terminal, threads=None):
         if method == "job.query":
             result = {"session": SESSION_ID, "window": PICKER_WINDOW, "pane": PICKER_PANE,
                       "pid": 909, "started_ms": 1234, "phase": "running", "pane_ended": False,
-                       "foreground": {"pid": 909, "command": "codex" if username == "picker-launch" else "bash"}}
+                      "foreground": {"pid": 909, "command": "codex" if username == "picker-launch" else "bash"}}
         else:
-            result = {"pane": PICKER_PANE,  "text": "Reviewed provider picker" if username == "picker-launch" else "Reviewed new shell", "ended": False,
+            result = {"pane": PICKER_PANE, "text": "Reviewed provider picker" if username == "picker-launch" else "Reviewed new shell", "ended": False,
                       "buffer": "active", "format": params.get("format", "plain")}
+        return {"version": 0, "id": query["id"], "result": result}, 0
+    if username == "shell-window" and method == "job.query" and params == {"pane": SHELL_PANE}:
+        audit("request", method=method, pane=SHELL_PANE, username=username)
+        result = {"session": SESSION_ID, "window": SHELL_WINDOW, "pane": SHELL_PANE,
+                  "pid": 503, "started_ms": 1234, "phase": "running", "pane_ended": False,
+                  "foreground": {"pid": 503, "command": "bash"}}
         return {"version": 0, "id": query["id"], "result": result}, 0
     if username == "picker-ui" and operation is None:
         result = picker_reply(method, params)
