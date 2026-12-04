@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Check available Fedora CLI and desktop package updates over the saved pinned SSH connection without requesting installation.
+- Check available Fedora CLI and desktop package updates over pinned SSH without requesting installation. Managed hosts use the installed updater to check their configured repository.
 
 ## v0.2.17i17 - 2026-12-06 - ios
 - Focus the secure SSH password field when the sign-in sheet opens on iPhone and iPad.

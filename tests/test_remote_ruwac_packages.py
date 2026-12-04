@@ -29,6 +29,22 @@ class PackageContractTests(unittest.TestCase):
                              {"supported": True, "installed": True, "managed": True})
             transaction.assert_not_called()
 
+    def test_verified_fedora_updater_defines_the_route_without_a_mirror_probe(self):
+        review = {'installed': '0.6.13-1.fc44'}
+        with patch.object(PACKAGES, 'default_binary', return_value=PACKAGES.FEDORA_BINARY), \
+                patch.object(PACKAGES, 'distribution_install', return_value=True), \
+                patch.object(PACKAGES, 'inspect_fedora_updater', return_value=review), \
+                patch.object(PACKAGES, 'fedora_copr_supported', side_effect=RuntimeError('mirror unavailable')) as probe, \
+                patch.object(PACKAGES, 'run_reviewed_fedora_update', return_value={'changed': False}) as apply:
+            self.assertEqual(PACKAGES.package_operation('inspect'), {
+                'supported': True, 'installed': True, 'managed': True,
+                'fedora': review, 'fedora_can_check_updates': True,
+            })
+            apply.assert_not_called()
+            self.assertEqual(PACKAGES.package_operation('maintain', fedora=review), {'changed': False})
+            apply.assert_called_once_with(PACKAGES.FEDORA_BINARY, review)
+            probe.assert_not_called()
+
     def test_install_and_maintenance_require_distinct_observed_package_state(self):
         with patch.object(PACKAGES, "fedora_copr_supported", return_value=True), \
                 patch.object(PACKAGES, "default_binary", return_value="/usr/bin/ruwac"), \
@@ -78,6 +94,7 @@ class FedoraUpdaterTests(unittest.TestCase):
 
         with patch.object(PACKAGES, 'distribution_install', return_value=True), \
                 patch.object(PACKAGES, 'trusted_fedora_file', return_value=True), \
+                patch.object(PACKAGES, 'fedora_copr_chroot', return_value='fedora-44-x86_64'), \
                 patch.object(PACKAGES, 'package_run', side_effect=command), \
                 patch.object(PACKAGES, 'installed_fedora_rpm', return_value='0.6.2-1.fc44') as rpm:
             self.assertEqual(PACKAGES.inspect_fedora_updater(PACKAGES.FEDORA_BINARY),

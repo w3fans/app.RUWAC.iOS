@@ -49,7 +49,8 @@ def installed_fedora_rpm():
 
 def inspect_fedora_updater(existing):
     if (existing != FEDORA_BINARY or not distribution_install()
-            or not all(trusted_fedora_file(path) for path in (FEDORA_BINARY, FEDORA_UPDATER))):
+            or not all(trusted_fedora_file(path) for path in (FEDORA_BINARY, FEDORA_UPDATER))
+            or fedora_copr_chroot() is None):
         return None
     version = installed_fedora_rpm()
     release = FEDORA_RPM.fullmatch(version or '')
@@ -121,18 +122,29 @@ def default_binary():
         if candidate.is_file() and os.access(candidate,os.X_OK):return str(candidate)
     return shutil.which('ruwac')
 
-def fedora_copr_supported():
-    if not shutil.which('dnf'):return False
+def fedora_copr_chroot():
+    if not shutil.which('dnf') or platform.machine() != 'x86_64':
+        return None
     try:
-        release=dict(line.split('=',1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line)
-        version=release.get('VERSION_ID','').strip('"')
-        arch=platform.machine()
-        rawhide=any(release.get(key,'').strip('"').lower()=='rawhide'
-                    for key in ('VERSION_ID','VERSION_CODENAME','VARIANT_ID'))
-        if release.get('ID','').strip('"')!='fedora' or arch!='x86_64':return False
-        if not rawhide and not re.fullmatch(r'[0-9]{1,3}',version):return False
-        chroot='fedora-'+('rawhide' if rawhide else version)+'-'+arch
-        url='https://download.copr.fedorainfracloud.org/results/'+COPR_PROJECT+'/'+chroot+'/repodata/repomd.xml'
+        release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line)
+    except (OSError, ValueError):
+        raise RuntimeError('Could not verify the Fedora release on this host.') from None
+    if release.get('ID', '').strip('"') != 'fedora':
+        return None
+    rawhide = any(release.get(key, '').strip('"').lower() == 'rawhide'
+                 for key in ('VERSION_ID', 'VERSION_CODENAME', 'VARIANT_ID'))
+    version = 'rawhide' if rawhide else release.get('VERSION_ID', '').strip('"')
+    if rawhide or re.fullmatch(r'[0-9]{1,3}', version):
+        return 'fedora-' + version + '-x86_64'
+    return None
+
+
+def fedora_copr_supported():
+    chroot = fedora_copr_chroot()
+    if chroot is None:
+        return False
+    url = 'https://download.copr.fedorainfracloud.org/results/' + COPR_PROJECT + '/' + chroot + '/repodata/repomd.xml'
+    try:
         with urllib.request.urlopen(urllib.request.Request(url,method='HEAD'),timeout=8) as response:
             return response.status==200
     except urllib.error.HTTPError as error:
@@ -748,7 +760,7 @@ def package_operation(operation, reviewed=None, fedora=None, user=None):
             raise RuntimeError('Review the per-user installation before making changes.')
         return dict(supported=False, installed=True, managed=True, per_user_available=True)
     if fedora is not None:
-        if operation != 'maintain' or not fedora_copr_supported():
+        if operation != 'maintain':
             raise RuntimeError('The host no longer supports the reviewed Fedora package operation.')
         return run_reviewed_fedora_update(current, fedora)
     if debian_qualified():
@@ -757,21 +769,21 @@ def package_operation(operation, reviewed=None, fedora=None, user=None):
         raise RuntimeError('The host no longer supports the reviewed Debian delivery.')
     if operation == "inspect":
         per_user = bool(user_package_deliveries(current, prefix))
+        managed = distribution_install()
+        update = inspect_fedora_updater(current) if managed else None
         try:
-            supported = fedora_copr_supported()
+            supported = update is not None or fedora_copr_supported()
         except RuntimeError as error:
             if not per_user:
                 raise
             return dict(supported=False, installed=current is not None, managed=False,
                         reason=str(error), per_user_available=True)
-        status = dict(supported=supported, installed=current is not None, managed=distribution_install())
+        status = dict(supported=supported, installed=current is not None, managed=managed)
         if per_user:
             status['per_user_available'] = True
-        if supported and status['managed']:
-            update = inspect_fedora_updater(current)
-            if update is not None:
-                status['fedora'] = update
-                status['fedora_can_check_updates'] = supports_fedora_update_check(update)
+        if update is not None:
+            status['fedora'] = update
+            status['fedora_can_check_updates'] = supports_fedora_update_check(update)
         return status
     if not fedora_copr_supported():
         raise RuntimeError("The shared Fedora COPR does not support this machine.")
