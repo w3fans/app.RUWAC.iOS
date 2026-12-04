@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+## v0.2.17i16 - 2026-12-04 - ios
 - Review a Fedora source build when the current release has no testing bundle and the host has the required build tools.
 - Open Terminal Key Confirmations from About and Support before connecting to a host.
 - Require an explicitly resolved or saved daemon socket before terminal input. Keep output available if the socket cannot be resolved.
