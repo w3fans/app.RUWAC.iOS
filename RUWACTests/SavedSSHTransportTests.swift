@@ -189,6 +189,46 @@ final class SavedSSHTransportTests: XCTestCase {
         }
     }
 
+    func testUnresolvedDaemonAllowsReadsButRejectsTerminalWrites() async throws {
+        let fixture = try Fixture.read()
+        let pinned = fixture.host(username: "unresolved-input")
+        var bookmark = pinned
+        bookmark.socket = ""
+        let transport = SavedSSHTransport(host: bookmark, credential: .password(fixture.password),
+                                          allowsTerminalInput: true)
+        let route = try await transport.resolvedPaneHost()
+        XCTAssertTrue(route.socket.isEmpty)
+        let implicit = SavedSSHTransport.PaneChannel(session: transport, socket: route.socket,
+                                                     allowsTerminalInput: true)
+        let explicit = SavedSSHTransport.PaneChannel(session: transport, socket: pinned.socket,
+                                                     allowsTerminalInput: true)
+        let pane = RuwacPane(id: "pane_" + String(repeating: "2", count: 32),
+                             window: "window_" + String(repeating: "1", count: 32), ended: false)
+        let client = RuwacClient(transport: implicit)
+        let before = try await client.snapshot(of: pane)
+        XCTAssertTrue(before.text.contains("Paste receipts 0\nEnter receipts 0"))
+        let request = RuwacRequest(version: 0, id: UUID().uuidString, method: .sendKey,
+                                   params: .init(pane: pane.id, key: "Enter"),
+                                   operation: UUID().uuidString + "-key")
+        let frame = try ProtocolFrame.encode(JSONEncoder().encode(request))
+        let unresolvedChannels: [any RuwacTransport] = [transport, implicit]
+        for channel in unresolvedChannels {
+            do {
+                _ = try await channel.exchange(frame)
+                XCTFail("Terminal input reached an unresolved daemon")
+            } catch let error as SavedSSHError {
+                XCTAssertEqual(error, .remoteFailure)
+            }
+        }
+        let rejected = try await client.snapshot(of: pane)
+        XCTAssertTrue(rejected.text.contains("Live tick 2"))
+        XCTAssertTrue(rejected.text.contains("Paste receipts 0\nEnter receipts 0"))
+
+        _ = try await explicit.exchange(frame)
+        let after = try await client.snapshot(of: pane)
+        XCTAssertTrue(after.text.contains("Paste receipts 0\nEnter receipts 1"))
+    }
+
     func testInputChecksForegroundAndNeverContinuesAfterAnUncertainPaste() async throws {
         let fixture = try Fixture.read()
         let session = RuwacSession(id: "session_" + String(repeating: "1", count: 32), name: "Fixture")

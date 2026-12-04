@@ -123,25 +123,25 @@ final class SavedSSHTransport: RuwacTransport {
 
         func exchange(_ frame: Data) async throws -> Data {
             try await session.exchange(frame, allowsTerminalInput: allowsTerminalInput, allowsThreadPicker: allowsThreadPicker,
-                                       allowsShellWindow: allowsShellWindow, command: session.requestCommand(socket: socket))
+                                       allowsShellWindow: allowsShellWindow, socket: socket)
         }
     }
 
     func exchange(_ frame: Data) async throws -> Data {
-        try await exchange(frame, allowsTerminalInput: allowsTerminalInput, command: command)
+        try await exchange(frame, allowsTerminalInput: allowsTerminalInput, socket: host.socket)
     }
 
     private func exchange(_ frame: Data, allowsTerminalInput: Bool, allowsThreadPicker: Bool = false,
-                          allowsShellWindow: Bool = false, command: String) async throws -> Data {
+                          allowsShellWindow: Bool = false, socket: String) async throws -> Data {
         try host.validate(requireUsername: true)
         guard !host.fingerprint.isEmpty else { throw SavedSSHError.hostKeyUnavailable }
         let request = try JSONDecoder().decode(RuwacRequest.self, from: ProtocolFrame.decode(frame))
-        guard request.version == 0, permits(request, allowsTerminalInput: allowsTerminalInput,
+        guard request.version == 0, permits(request, allowsTerminalInput: allowsTerminalInput && !socket.isEmpty,
                                              allowsThreadPicker: allowsThreadPicker, allowsShellWindow: allowsShellWindow) else {
             throw SavedSSHError.remoteFailure
         }
         let input = try JSONEncoder().encode(request)
-        let output = try await connection.run(input: input, command: command)
+        let output = try await connection.run(input: input, command: requestCommand(socket: socket))
         return try ProtocolFrame.encode(output)
     }
 

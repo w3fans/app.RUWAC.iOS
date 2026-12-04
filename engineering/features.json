@@ -59,6 +59,11 @@
     "test": "RUWACUITests/SSHDiscoveryNavigationTests.swift",
     "method": "testRemoteVoiceCommandIsReviewedWithoutChangingTheDraft"
   },
+  "IOS-INPUT-004": {
+    "behavior": "Keep output available and require a fixed daemon socket for terminal writes",
+    "test": "RUWACTests/SavedSSHTransportTests.swift",
+    "method": "testUnresolvedDaemonAllowsReadsButRejectsTerminalWrites"
+  },
   "IOS-OUTPUT-002": {
     "behavior": "Recover a stale pane read or choose a session without reauthenticating or losing the original draft",
     "test": "RUWACUITests/SSHDiscoveryNavigationTests.swift",
