@@ -1347,7 +1347,6 @@ extension SSHDiscoveryNavigationTests {
 
     @MainActor
     func testPausedOutputKeepsItsViewportAcrossFullscreen() throws {
-        guard #available(iOS 18.0, *) else { throw XCTSkip("Viewport restoration uses the iOS 18 scroll API.") }
         let fixture = try Fixture.read()
         let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "fullscreen-scroll")
         try tapWhenReady(app.buttons["Discover Sessions"])
