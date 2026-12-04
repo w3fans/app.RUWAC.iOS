@@ -55,14 +55,14 @@ def source_projection(tag, expected_commit, previous_build):
     require(commit == expected_commit, "The approved tag does not point to the supplied commit.")
     project = git("show", f"{commit}:project.yml").decode()
 
-    def setting(name, pattern):
-        values = re.findall(rf"(?m)^        {name}: ['\"]?({pattern})['\"]?[ \t]*$", project)
+    def setting(name, pattern, indentation=r" {8}"):
+        values = re.findall(rf"(?m)^{indentation}{name}: ['\"]?({pattern})['\"]?[ \t]*$", project)
         require(len(values) == 1, f"The tagged project must define one {name}.")
         return values[0]
 
     bundle = setting("PRODUCT_BUNDLE_IDENTIFIER", re.escape(BUNDLE_ID))
-    version = setting("MARKETING_VERSION", VERSION)
-    build = setting("CURRENT_PROJECT_VERSION", r"[1-9][0-9]*")
+    version = setting("MARKETING_VERSION", VERSION, r"(?: {4}| {8})")
+    build = setting("CURRENT_PROJECT_VERSION", r"[1-9][0-9]*", r"(?: {4}| {8})")
     require(version == match[1], "The tag core disagrees with the Apple marketing version.")
     require(int(build) > previous_build, "The tagged build must exceed the previous App Store Connect build.")
     deployment = re.findall(r"(?m)^  deploymentTarget:[ \t]*\n    iOS: ['\"]?([0-9]+(?:\.[0-9]+){1,2})['\"]?[ \t]*$", project)

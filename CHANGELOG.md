@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Review a private VPN profile, connect through a native packet tunnel, and set automatic VPN behavior for the home network.
 ## v0.2.17i15 - 2026-12-04 - ios
 - Keep the same paused terminal output in view when switching between inline and fullscreen on iOS 18 and later.
 

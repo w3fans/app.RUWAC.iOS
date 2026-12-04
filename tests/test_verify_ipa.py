@@ -187,8 +187,8 @@ class IPATests(unittest.TestCase):
             with self.assertRaisesRegex(verify.Rejected, "different source commit"):
                 verify.public_release_ref({"tag": tag, "source_commit": "b" * 40})
 
-    def make_tagged_project(self):
-        (self.directory / "project.yml").write_text(
+    def make_tagged_project(self, shared_settings=False):
+        project = (
             "options:\n"
             "  deploymentTarget:\n"
             "    iOS: '17.0'\n"
@@ -201,6 +201,13 @@ class IPATests(unittest.TestCase):
             f"        MARKETING_VERSION: {SOURCE['marketing_version']}\n"
             f"        CURRENT_PROJECT_VERSION: '{SOURCE['build_number']}'\n"
         )
+        if shared_settings:
+            lines = project.splitlines(keepends=True)
+            version_lines = [line for line in lines if line.lstrip().startswith(
+                ("MARKETING_VERSION:", "CURRENT_PROJECT_VERSION:"))]
+            project = "settings:\n  base:\n" + "".join(line[4:] for line in version_lines)
+            project += "".join(line for line in lines if line not in version_lines)
+        (self.directory / "project.yml").write_text(project)
         (self.directory / "Package.resolved").write_text("generated lock")
         def git(*arguments):
             return subprocess.check_output(["git", "-C", str(self.directory), *arguments], stderr=subprocess.DEVNULL).decode().strip()
@@ -211,6 +218,13 @@ class IPATests(unittest.TestCase):
         for slot in (1, 2, 3, 4, 8, 10):
             git("tag", f"v0.2.14i{slot}")
         return commit
+
+    def test_project_wide_version_settings_match_the_ios_tag(self):
+        commit = self.make_tagged_project(shared_settings=True)
+        with patch.object(verify, "ROOT", self.directory):
+            projection = verify.source_projection("v0.2.14i2", commit, 3)
+        self.assertEqual(projection["marketing_version"], SOURCE["marketing_version"])
+        self.assertEqual(projection["build_number"], SOURCE["build_number"])
 
     def test_metadata_command_emits_a_receipt_only_for_a_matching_export(self):
         commit = self.make_tagged_project()

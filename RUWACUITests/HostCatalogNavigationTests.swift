@@ -57,6 +57,47 @@ final class HostCatalogNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testVPNSetupOpensAndCancelsNativeImport() {
+        let app = isolatedApp()
+        app.launch()
+        let support = app.buttons["About and Support"]
+        XCTAssertTrue(support.waitForExistence(timeout: 12))
+        support.tap()
+        let vpn = app.buttons["VPN"]
+        XCTAssertTrue(vpn.waitForExistence(timeout: 12), app.debugDescription)
+        vpn.tap()
+        XCTAssertTrue(app.staticTexts["VPN Privacy"].waitForExistence(timeout: 12))
+        let choose = app.buttons["Import Private Setup"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 12), app.debugDescription)
+        choose.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 12), app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 12))
+        let status = app.descendants(matching: .any).matching(identifier: "vpn-configuration-status").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Connect"].exists)
+        XCTAssertFalse(app.staticTexts["Couldn’t open a valid certificate-based private VPN setup."].exists)
+    }
+
+    @MainActor
+    func testVPNLicensesIncludeCoveredSourceAndBundledText() {
+        let app = isolatedApp()
+        app.launch()
+        let support = app.buttons["About and Support"]
+        XCTAssertTrue(support.waitForExistence(timeout: 12))
+        support.tap()
+        let licenses = app.buttons["VPN Software Licenses"]
+        XCTAssertTrue(licenses.waitForExistence(timeout: 8))
+        licenses.tap()
+        let openVPN = app.buttons["OpenVPN 3 Core 3.11.7"]
+        XCTAssertTrue(openVPN.waitForExistence(timeout: 8))
+        openVPN.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["vpn-covered-source"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Mozilla Public License")).firstMatch.exists)
+    }
+
+    @MainActor
     func testImportOpensNativeFilesPickerAndCanCancel() {
         let app = isolatedApp()
         app.launch()
