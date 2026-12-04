@@ -42,6 +42,22 @@ METADATA = {
 }
 
 
+VPN_PREFIX = "LEGACY1234"
+VPN_GROUP = f"{VPN_PREFIX}.{verify.VPN_KEYCHAIN_SUFFIX}"
+TUNNEL_SOURCE = {**SOURCE, "vpn_bundle_id": verify.TUNNEL_ID}
+TUNNEL_METADATA = {
+    **METADATA,
+    "CFBundleIdentifier": verify.TUNNEL_ID,
+    "CFBundleExecutable": verify.TUNNEL_TARGET,
+    "CFBundlePackageType": "XPC!",
+    "NSExtension": {
+        "NSExtensionPointIdentifier": "com.apple.networkextension.packet-tunnel",
+        "NSExtensionPrincipalClass": f"{verify.TUNNEL_TARGET}.PacketTunnelProvider",
+    },
+    "RUWACVPNKeychainGroup": VPN_GROUP,
+}
+
+
 class IPATests(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
@@ -58,6 +74,65 @@ class IPATests(unittest.TestCase):
             for member in extra:
                 is_directory = member.is_dir() if isinstance(member, zipfile.ZipInfo) else member.endswith("/")
                 zip_file.writestr(member, b"" if is_directory else b"fixture member")
+
+    def make_vpn_ipa(self, overrides=None, omit_profile=False):
+        self.make_ipa({"RUWACVPNKeychainGroup": VPN_GROUP})
+        tunnel = f"{verify.APP}/{verify.TUNNEL_BUNDLE}"
+        with zipfile.ZipFile(self.ipa, "a") as archive:
+            archive.writestr(f"{tunnel}/Info.plist", plistlib.dumps({**TUNNEL_METADATA, **(overrides or {})}))
+            archive.writestr(f"{tunnel}/{verify.TUNNEL_TARGET}", b"fixture tunnel executable")
+            if not omit_profile:
+                archive.writestr(f"{tunnel}/embedded.mobileprovision", b"fixture tunnel profile")
+
+    def test_metadata_rejects_missing_unexpected_or_wrong_packet_tunnel(self):
+        self.make_ipa()
+        with self.assertRaisesRegex(verify.Rejected, "packet tunnel presence"):
+            verify.inspect_metadata(self.ipa, TUNNEL_SOURCE, 26)
+        self.make_vpn_ipa()
+        with self.assertRaisesRegex(verify.Rejected, "packet tunnel presence"):
+            verify.inspect_metadata(self.ipa, SOURCE, 26)
+        self.assertEqual(verify.inspect_metadata(self.ipa, TUNNEL_SOURCE, 26)["vpn_keychain_group"], VPN_GROUP)
+        for changes, label in (
+            ({"CFBundleVersion": "1"}, "CFBundleVersion"),
+            ({"CFBundleShortVersionString": "1.0"}, "CFBundleShortVersionString"),
+            ({"CFBundleIdentifier": "com.example.other"}, "bundle identity"),
+            ({"CFBundleSupportedPlatforms": ["iPhoneSimulator"]}, "device build"),
+            ({"RUWACVPNKeychainGroup": "WRONGG1234.other"}, "same VPN Keychain group"),
+            ({"NSExtension": {}}, "extension point or provider class"),
+        ):
+            with self.subTest(changes=changes), self.assertRaisesRegex(verify.Rejected, label):
+                self.make_vpn_ipa(changes)
+                verify.inspect_metadata(self.ipa, TUNNEL_SOURCE, 26)
+        self.make_vpn_ipa(omit_profile=True)
+        with self.assertRaises(KeyError):
+            verify.inspect_metadata(self.ipa, TUNNEL_SOURCE, 26)
+
+    def test_vpn_profiles_bind_the_packet_tunnel_and_limit_its_keychain_access(self):
+        app_id = f"{VPN_PREFIX}.{verify.BUNDLE_ID}"
+        app = {
+            "application-identifier": app_id,
+            "keychain-access-groups": [app_id, VPN_GROUP],
+            verify.VPN_CAPABILITY: [verify.PACKET_TUNNEL],
+        }
+        tunnel = {
+            **app,
+            "application-identifier": f"{VPN_PREFIX}.{verify.TUNNEL_ID}",
+            "keychain-access-groups": [VPN_GROUP],
+        }
+        app_profile = {**app, "keychain-access-groups": [f"{VPN_PREFIX}.*"]}
+        verify.verify_vpn_entitlements(app, app_profile, tunnel, tunnel, VPN_GROUP)
+        for changes, target, label in (
+            ({"application-identifier": f"OTHERP1234.{verify.TUNNEL_ID}"}, "tunnel", "signing prefix"),
+            ({"keychain-access-groups": [app_id, VPN_GROUP]}, "tunnel", "limit the tunnel"),
+            ({verify.VPN_CAPABILITY: []}, "tunnel", "authorize the packet tunnel entitlement"),
+            ({verify.VPN_CAPABILITY: []}, "tunnel_profile", "authorize the packet tunnel entitlement"),
+            ({"keychain-access-groups": [app_id]}, "app_profile", "authorize the signed VPN Keychain groups"),
+            ({"keychain-access-groups": [VPN_GROUP]}, "app_profile", "authorize the signed VPN Keychain groups"),
+        ):
+            fields = dict(app=app, app_profile=app_profile, tunnel=tunnel, tunnel_profile=tunnel)
+            fields[target] = {**fields[target], **changes}
+            with self.subTest(changes=changes, target=target), self.assertRaisesRegex(verify.Rejected, label):
+                verify.verify_vpn_entitlements(**fields, group=VPN_GROUP)
 
     def test_metadata_checks_both_families_and_the_device_sdk(self):
         self.make_ipa()
@@ -187,7 +262,7 @@ class IPATests(unittest.TestCase):
             with self.assertRaisesRegex(verify.Rejected, "different source commit"):
                 verify.public_release_ref({"tag": tag, "source_commit": "b" * 40})
 
-    def make_tagged_project(self, shared_settings=False):
+    def make_tagged_project(self, shared_settings=False, vpn=False):
         project = (
             "options:\n"
             "  deploymentTarget:\n"
@@ -207,6 +282,9 @@ class IPATests(unittest.TestCase):
                 ("MARKETING_VERSION:", "CURRENT_PROJECT_VERSION:"))]
             project = "settings:\n  base:\n" + "".join(line[4:] for line in version_lines)
             project += "".join(line for line in lines if line not in version_lines)
+        if vpn:
+            project += f"  {verify.TUNNEL_TARGET}:\n    settings:\n      base:\n"
+            project += f"        PRODUCT_BUNDLE_IDENTIFIER: {verify.TUNNEL_ID}\n"
         (self.directory / "project.yml").write_text(project)
         (self.directory / "Package.resolved").write_text("generated lock")
         def git(*arguments):
@@ -220,11 +298,12 @@ class IPATests(unittest.TestCase):
         return commit
 
     def test_project_wide_version_settings_match_the_ios_tag(self):
-        commit = self.make_tagged_project(shared_settings=True)
+        commit = self.make_tagged_project(shared_settings=True, vpn=True)
         with patch.object(verify, "ROOT", self.directory):
             projection = verify.source_projection("v0.2.14i2", commit, 3)
         self.assertEqual(projection["marketing_version"], SOURCE["marketing_version"])
         self.assertEqual(projection["build_number"], SOURCE["build_number"])
+        self.assertEqual(projection["vpn_bundle_id"], verify.TUNNEL_ID)
 
     def test_metadata_command_emits_a_receipt_only_for_a_matching_export(self):
         commit = self.make_tagged_project()
