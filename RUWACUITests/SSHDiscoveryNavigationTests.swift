@@ -159,6 +159,27 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testReadOutputStopsWhenForegroundChanges() throws {
+        let fixture = try Fixture.read()
+        let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "speech-target")
+        try tapWhenReady(app.buttons["Discover Sessions"])
+        try signIn(app, password: fixture.password)
+        try tapWhenReady(app.buttons["SSH fixture session"])
+        try tapWhenReady(app.buttons["pane_" + String(repeating: "2", count: 32)])
+
+        let output = app.staticTexts["snapshot-output"]
+        XCTAssertTrue(waitForLabel(output, containing: "Read aloud fixture line 180."))
+        try tapWhenReady(app.buttons["inline-terminal-options"])
+        try tapWhenReady(app.buttons["Read output"])
+
+        let issue = app.staticTexts["Reading stopped because the foreground terminal could not be verified."]
+        XCTAssertTrue(issue.waitForExistence(timeout: 12))
+        try tapWhenReady(app.buttons["inline-terminal-options"])
+        XCTAssertTrue(app.buttons["Read output"].exists)
+        XCTAssertFalse(app.buttons["Stop reading"].exists)
+    }
+
+    @MainActor
     func testDictationAppendsOnlyAfterReviewAndStaysWithTheOriginalPane() throws {
         let fixture = try Fixture.read()
         let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "picker-ui",

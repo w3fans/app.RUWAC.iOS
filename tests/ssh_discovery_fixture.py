@@ -35,7 +35,7 @@ IMAGE_STAGE = b"umask 077; exec mktemp -d /tmp/ruwac-ios-XXXXXXXXXX"
 IMAGE_DIRECTORY = "/tmp/ruwac-ios-Abc123def4"
 USERNAME = "fixture"
 INTERACTIVE = {"interactive", "changed-target", "lost-paste", "reconnect", "threads", "threads-ui", "threads-loss",
-               "dictation-target", "preferred-terminal-ui"}
+               "dictation-target", "preferred-terminal-ui", "speech-target"}
 EXECUTABLE = "/fixture/ruwac"
 SOCKET = "/fixture/socket path"
 COMMAND = f"exec '{EXECUTABLE}' --socket '{SOCKET}' request".encode()
@@ -269,6 +269,7 @@ class Terminal:
                 count = self.jobs.get(username, 0) + 1
                 self.jobs[username] = count
                 replaced = (username == "changed-target" and count > 1
+                            or username == "speech-target" and count > 2
                             or username == "changed-after-paste" and self.pasted.get(username, 0) > 0)
                 return {"session": SESSION_ID, "window": BUILD_WINDOW, "pane": RUNNING_PANE,
                         "pid": 401, "started_ms": 1234, "phase": "running", "pane_ended": False,
@@ -495,6 +496,8 @@ def discovery_reply(query, username, audit, terminal, threads=None):
                 text += f"\nImage receipts {terminal.image_count(username)}"
             if username == "fullscreen-scroll":
                 text = "\n".join(f"Historical terminal line {line}" for line in range(1, 91)) + "\n" + text
+            if username == "speech-target":
+                text += "\n" + "\n".join(f"Read aloud fixture line {line}." for line in range(1, 181))
         format = params.get("format", "plain")
         if format == "ansi":
             text = "\033[32m" + text + "\033[0m"
