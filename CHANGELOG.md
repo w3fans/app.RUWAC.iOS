@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read the full visible terminal snapshot and stop live playback if the verified foreground process changes.
+- Preserve the paused terminal viewport when switching between inline and fullscreen on iOS 17 and later.
+- Continue on-device dictation across completed phrases when using the fallback speech recognizer.
+- Search saved hosts by name, address, or group.
+
 ## v0.2.17i16 - 2026-12-04 - ios
 - Review a Fedora source build when the current release has no testing bundle and the host has the required build tools.
 - Open Terminal Key Confirmations from About and Support before connecting to a host.

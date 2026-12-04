@@ -18,6 +18,7 @@ final class PaneDictation: PaneAudioParticipant {
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var recognizer: SFSpeechRecognizer?
+    @ObservationIgnored private var phrases = PaneSpeechPhrases()
     @ObservationIgnored private var recognition: SFSpeechRecognitionTask?
     @ObservationIgnored private var longForm: (any PaneSpeechSession)?
     @ObservationIgnored private var deadline: Task<Void, Never>?
@@ -97,13 +98,8 @@ final class PaneDictation: PaneAudioParticipant {
                     finish(issue: "On-device dictation is unavailable for this language or device.")
                     return
                 }
-                let request = SFSpeechAudioBufferRecognitionRequest()
-                request.requiresOnDeviceRecognition = true
-                request.shouldReportPartialResults = true
-                self.request = request
                 self.recognizer = recognizer
-                input.installTap(onBus: 0, bufferSize: 1_024, format: format, block: AudioSink(request).tap)
-                recognition = recognizer.recognitionTask(with: request, resultHandler: resultHandler(for: id))
+                startPhrase(on: input, format: format, using: recognizer, attemptID: id)
             }
             self.engine = engine
             engine.prepare()
@@ -122,7 +118,7 @@ final class PaneDictation: PaneAudioParticipant {
     }
 
     func stop() {
-        guard phase == .recording else { return }
+        guard phase == .recording, let id = attempt.current else { return }
         phase = .finishing
         stopAudio()
         request?.endAudio()
@@ -130,7 +126,7 @@ final class PaneDictation: PaneAudioParticipant {
         deadline?.cancel()
         deadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
-            guard let self else { return }
+            guard let self, self.attempt.owns(id) else { return }
             self.finish(issue: self.transcript.isEmpty ? "No speech was detected." : nil)
         }
     }
@@ -184,21 +180,43 @@ final class PaneDictation: PaneAudioParticipant {
         longForm = nil
         request = nil
         recognizer = nil
+        phrases = PaneSpeechPhrases()
         self.issue = issue
         phase = .idle
         PaneAudioFocus.shared.release(self)
     }
 
-    private nonisolated func resultHandler(for id: UUID)
+    private func startPhrase(on input: AVAudioInputNode, format: AVAudioFormat,
+                             using recognizer: SFSpeechRecognizer, attemptID: UUID) {
+        let id = phrases.begin()
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = true
+        self.request = request
+        input.installTap(onBus: 0, bufferSize: 1_024, format: format, block: AudioSink(request).tap)
+        recognition = recognizer.recognitionTask(with: request,
+                                                resultHandler: resultHandler(attemptID: attemptID, phraseID: id))
+    }
+
+    private nonisolated func resultHandler(attemptID: UUID, phraseID: UUID)
         -> @Sendable (SFSpeechRecognitionResult?, (any Error)?) -> Void {
         { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let final = result?.isFinal == true
             let failed = error != nil
             Task { @MainActor [weak self] in
-                guard let self, self.attempt.owns(id) else { return }
-                if let text, !text.isEmpty { self.transcript = text }
-                if final || failed {
+                guard let self, self.attempt.owns(attemptID), self.phrases.owns(phraseID) else { return }
+                let updated = self.phrases.update(text, final: final, for: phraseID)
+                if let updated { self.transcript = updated }
+                guard final || failed else { return }
+                if final, !failed, updated != nil, self.phase == .recording,
+                   let engine = self.engine, let recognizer = self.recognizer, recognizer.isAvailable {
+                    let input = engine.inputNode
+                    input.removeTap(onBus: 0)
+                    self.request?.endAudio()
+                    self.startPhrase(on: input, format: input.outputFormat(forBus: 0), using: recognizer,
+                                     attemptID: attemptID)
+                } else {
                     self.finish(issue: self.transcript.isEmpty ? "Speech could not be recognized." : nil)
                 }
             }

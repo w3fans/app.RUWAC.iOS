@@ -141,6 +141,10 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     var disconnectSSH: (() -> Void)? = nil
     var onDismissFullscreen: () -> Void = {}
     var readingPaused = false
+    var readingConnection: ObjectIdentifier?
+    var readingTarget: TerminalJob?
+    var needsReadingVerification = false
+    var verifyReading: (@MainActor () async throws -> Void)?
     var pickerOptions: [TerminalPickerChoice] = []
     var pickerEnabled = false
     var choosePickerOption: (TerminalPickerChoice) -> Void = { _ in }
@@ -166,6 +170,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
             Label(status, systemImage: "terminal")
                 .font(.subheadline)
                 .padding()
+            if let issue = reader.issue { Text(issue).font(.footnote).padding(.horizontal) }
             Divider()
             SnapshotOutputView(output: output, colors: colors, identifier: "snapshot-output", follows: followsLatest,
                                viewport: viewport, viewportActive: tabActive && !fullscreen,
@@ -182,7 +187,10 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                 clearFullscreenOptions()
             }
         }
-        .onChange(of: snapshot.pane) { _, _ in reader.stop() }
+        .onChange(of: snapshot.pane) { _, _ in invalidateReading() }
+        .onChange(of: snapshot.ended) { _, _ in invalidateReading() }
+        .onChange(of: readingConnection) { _, _ in invalidateReading() }
+        .onChange(of: readingTarget) { _, _ in invalidateReading() }
         .onChange(of: readingPaused) { _, paused in
             if paused { reader.stop() }
         }
@@ -229,6 +237,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                             VStack {
                                 Text(verbatim: title).font(.headline).lineLimit(1)
                                 Text(status).font(.caption).lineLimit(1)
+                                if let issue = reader.issue { Text(issue).font(.caption) }
                             }
                         }
                         ToolbarItem(placement: .cancellationAction) {
@@ -293,6 +302,11 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
         showingFullscreenOptions = false
     }
 
+    private func invalidateReading() {
+        reader.stop()
+        clearFullscreenOptions()
+    }
+
     private var followsLatest: Bool { canFollow && following && !snapshot.ended }
     private func pauseFollowing() {
         if followsLatest { following = false }
@@ -304,12 +318,12 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
             Button("Stop reading", systemImage: "stop.fill") { perform { reader.stop() } }
         } else {
             let excerpt = output.speechExcerpt
-            Button("Read recent output", systemImage: "speaker.wave.2") {
+            Button("Read output", systemImage: "speaker.wave.2") {
                 perform {
-                    if tabActive && scenePhase == .active { reader.read(excerpt) }
+                    if canReadOutput { reader.read(excerpt, verifying: verifyReading) }
                 }
             }
-            .disabled(excerpt.isEmpty || !tabActive || scenePhase != .active)
+            .disabled(excerpt.isEmpty || !canReadOutput)
         }
         if let disconnectSSH {
             Button("Disconnect SSH", systemImage: "link.badge.minus") { perform(disconnectSSH) }
@@ -321,6 +335,10 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
             Button(following ? "Pause following output" : "Follow output") { perform { following.toggle() } }
         }
     }
+
+    private var canReadOutput: Bool {
+        tabActive && scenePhase == .active && !readingPaused && (!needsReadingVerification || verifyReading != nil)
+    }
 }
 
 // Stored with the terminal pane. Geometry changes during a drag do not invalidate the snapshot view.
@@ -331,9 +349,20 @@ final class TerminalViewport {
 
 private struct SnapshotOutputView: View {
     @AppStorage(TerminalAppearance.preferenceKey) private var appearance = TerminalAppearance.system
-    @State private var visible = TerminalViewport()
+    @State private var scrollGeometry = ScrollOrigins()
     @State private var restoreTarget: RestoreTarget?
     @State private var restoring = true
+
+    @MainActor
+    private final class ScrollOrigins {
+        var viewport: CGPoint?
+        var content: CGPoint?
+
+        var offset: CGPoint? {
+            guard let viewport, let content else { return nil }
+            return CGPoint(x: max(0, viewport.x - content.x), y: max(0, viewport.y - content.y))
+        }
+    }
 
     private struct RestoreTarget: Identifiable {
         let id = UUID()
@@ -356,7 +385,7 @@ private struct SnapshotOutputView: View {
             ContentUnavailableView("No Output", systemImage: "text.alignleft")
         } else {
             ScrollViewReader { reader in
-                positioned(ScrollView([.vertical, .horizontal]) {
+                ScrollView([.vertical, .horizontal]) {
                     VStack(alignment: .leading, spacing: 0) {
                         outputContent
                             .foregroundStyle(appearance.foreground)
@@ -364,6 +393,12 @@ private struct SnapshotOutputView: View {
                             .fixedSize(horizontal: true, vertical: false)
                             .padding()
                         Color.clear.frame(height: 1).id("snapshot-end")
+                    }
+                    .onGeometryChange(for: CGPoint.self) { geometry in
+                        geometry.frame(in: .global).origin
+                    } action: { origin in
+                        scrollGeometry.content = origin
+                        recordPausedPosition()
                     }
                     .overlay(alignment: .topLeading) {
                         if let target = restoreTarget {
@@ -385,7 +420,13 @@ private struct SnapshotOutputView: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                })
+                }
+                .onGeometryChange(for: CGPoint.self) { geometry in
+                    geometry.frame(in: .global).origin
+                } action: { origin in
+                    scrollGeometry.viewport = origin
+                    recordPausedPosition()
+                }
                 .accessibilityIdentifier(identifier + "-scroll")
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
                     if drag.translation.height > abs(drag.translation.width) { pauseFollowing() }
@@ -394,7 +435,7 @@ private struct SnapshotOutputView: View {
                     if follows { reader.scrollTo("snapshot-end", anchor: .bottom) }
                 }
                 .onChange(of: follows) { _, enabled in
-                    if viewportActive { viewport.pausedPosition = enabled ? nil : visible.pausedPosition }
+                    if viewportActive { viewport.pausedPosition = enabled ? nil : scrollGeometry.offset }
                     if enabled {
                         restoreTarget = nil
                         reader.scrollTo("snapshot-end", anchor: .bottom)
@@ -415,18 +456,9 @@ private struct SnapshotOutputView: View {
         }
     }
 
-    @ViewBuilder private func positioned<Content: View>(_ scroll: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            scroll.onScrollGeometryChange(for: CGPoint.self) { geometry in
-                CGPoint(x: max(0, geometry.contentOffset.x + geometry.contentInsets.leading),
-                        y: max(0, geometry.contentOffset.y + geometry.contentInsets.top))
-            } action: { _, point in
-                visible.pausedPosition = point
-                if viewportActive && !follows && !restoring { viewport.pausedPosition = point }
-            }
-        } else {
-            scroll
-        }
+    private func recordPausedPosition() {
+        guard viewportActive, !follows, !restoring else { return }
+        viewport.pausedPosition = scrollGeometry.offset
     }
 
     private var rendered: AttributedString {

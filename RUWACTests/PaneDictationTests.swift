@@ -83,6 +83,20 @@ struct PaneDictationTests {
         }
     }
 
+    @Test func continuousFallbackReplacesPartialsAndIgnoresCallbacksFromEarlierPhrases() {
+        var phrases = PaneSpeechPhrases()
+        let first = phrases.begin()
+        #expect(phrases.update("first", final: false, for: first) == "first")
+        #expect(phrases.update("first phrase", final: true, for: first) == "first phrase")
+        let second = phrases.begin()
+        #expect(phrases.update("late old result", final: true, for: first) == nil)
+        #expect(phrases.update(" ", final: false, for: second) == nil)
+        #expect(phrases.update("second", final: false, for: second) == "first phrase second")
+        #expect(phrases.update(" second phrase ", final: true, for: second) == "first phrase second phrase")
+        let third = phrases.begin()
+        #expect(phrases.update("last", final: true, for: third) == "first phrase second phrase last")
+    }
+
     @Test func transcriptStagesEditableWordsAndPreservesTypedBytes() throws {
         let typed = "e\u{301}\t"
         let staged = try PaneSpeechText.append(" hello\n\u{1B}world ", to: typed)

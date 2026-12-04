@@ -367,6 +367,9 @@ private struct SavedTerminalPaneView: View {
                              canRefreshFullscreen: transport != nil, openSessions: openSessionsAction,
                              disconnectSSH: disconnectAction, onDismissFullscreen: finishFullscreenNavigation,
                              readingPaused: showingThreads || showingSessions || showingWindows || confirmingWindow,
+                             readingConnection: transport.map(ObjectIdentifier.init), readingTarget: job,
+                             needsReadingVerification: !snapshot.ended && transport != nil,
+                             verifyReading: snapshot.ended ? nil : liveReadingVerification,
                              pickerOptions: options,
                              pickerEnabled: inputEnabled, choosePickerOption: { choice in
                                  reviewPickerChoice(choice, options: options, snapshot: snapshot)
@@ -375,6 +378,13 @@ private struct SavedTerminalPaneView: View {
         } footer: { inFullscreen in
             terminalFooter(inFullscreen: inFullscreen)
         }
+    }
+
+    private var liveReadingVerification: (@MainActor () async throws -> Void)? {
+        guard let transport, let route = memory.observedHost, !route.socket.isEmpty,
+              let job, job.acceptsInput, memory.readFailure == nil else { return nil }
+        let client = RuwacClient(transport: SavedSSHTransport.PaneChannel(session: transport, socket: route.socket))
+        return { try await client.verify(job, session: session, pane: terminal.pane) }
     }
 
     @ViewBuilder private func fullscreenTerminalActions(_ perform: @escaping (@escaping () -> Void) -> Void) -> some View {

@@ -34,6 +34,47 @@ final class HostCatalogNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSearchSavedHostsByNameAddressAndGroup() {
+        let app = isolatedApp()
+        app.launchEnvironment["RUWAC_UI_TEST_HOST_JSON"] = """
+            {"schema":"ruwac.hosts.v1","hosts":[
+              {"id":"workstation","name":"Dev workstation","hostname":"build.example","group":"Workshop"},
+              {"id":"laptop","name":"Road laptop","hostname":"travel.example","group":"Portable"}
+            ]}
+            """
+        app.launch()
+        app.buttons["Import JSON"].tap()
+        let importHosts = app.buttons["Import Hosts"]
+        XCTAssertTrue(importHosts.waitForExistence(timeout: 8))
+        importHosts.tap()
+
+        let workstation = app.staticTexts["Dev workstation"]
+        let laptop = app.staticTexts["Road laptop"]
+        XCTAssertTrue(workstation.waitForExistence(timeout: 8))
+        XCTAssertTrue(laptop.exists)
+
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        var previousSearch = ""
+        for (query, match, hidden) in [
+            ("WORKSTATION", workstation, laptop),
+            ("TRAVEL.EXAMPLE", laptop, workstation),
+            ("workshop", workstation, laptop),
+        ] {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousSearch.count) + query)
+            XCTAssertTrue(match.waitForExistence(timeout: 8))
+            XCTAssertTrue(hidden.waitForNonExistence(timeout: 8))
+            previousSearch = query
+        }
+        field.typeText("x")
+        XCTAssertTrue(app.staticTexts["No matching hosts"].waitForExistence(timeout: 8))
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousSearch.count + 1))
+        XCTAssertTrue(laptop.waitForExistence(timeout: 8))
+        XCTAssertTrue(workstation.exists)
+    }
+
+    @MainActor
     func testSupportShowsDiagnosticsAndRequiresFeedbackReview() {
         let app = isolatedApp()
         app.launch()
