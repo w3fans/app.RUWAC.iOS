@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Loopback SSH responder. An optional private daemon supplies read-only PTY observations."""
+"""Synthetic SSH responder for simulator and physical-device acceptance."""
 
 import argparse
 import base64
@@ -15,6 +15,7 @@ import socket
 import threading
 import uuid
 import zlib
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 
 import paramiko
@@ -27,6 +28,7 @@ from live_ssh_pty import read_pty_request, reviewed_input_request
 
 LIVE_PTY = None
 REVIEWED_PANE = None
+PRIVATE_LAN_NETWORKS = tuple(IPv4Network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
 IMAGE_USERS = {"image-receipt", "image-bad-receipt", "image-lost-receipt", "image-queued", "image-queued-ui", "image-submit-ui", "image-large"}
@@ -731,7 +733,18 @@ def main():
     parser.add_argument("--live-pty", nargs=2, type=Path, metavar=("BINARY", "SOCKET"),
                         help="Read session and pane state from the assigned disposable daemon")
     parser.add_argument("--reviewed-pane", help="Generated PTY A for the fixed acceptance payload")
+    parser.add_argument("--physical-device", nargs=2, type=IPv4Address, metavar=("HOST_IP", "DEVICE_IP"),
+                        help="Bind a private Wi-Fi address and accept one physical device IP")
     args = parser.parse_args()
+    listen_ip = "127.0.0.1"
+    device_ip = None
+    if args.physical_device:
+        host, device = args.physical_device
+        if host == device or not all(any(ip in network for network in PRIVATE_LAN_NETWORKS) for ip in (host, device)):
+            parser.error("--physical-device requires distinct private IPv4 addresses")
+        if args.live_pty:
+            parser.error("--physical-device uses synthetic panes and cannot be combined with --live-pty")
+        listen_ip, device_ip = str(host), str(device)
     if args.reviewed_pane and (not args.live_pty or not re.fullmatch(r"pane_[0-9a-f]{32}", args.reviewed_pane)):
         parser.error("--reviewed-pane requires the generated live daemon and pane")
     global LIVE_PTY, REVIEWED_PANE
@@ -764,7 +777,7 @@ def main():
             handle.write(json.dumps({"event": event, **details}) + "\n")
 
     with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
+        listener.bind((listen_ip, 0))
         listener.listen(8)
         manifest = {
             "port": listener.getsockname()[1],
@@ -773,11 +786,30 @@ def main():
             "clientSeed": base64.b64encode(client_seed).decode(),
             "authenticationScopes": True,
         }
+        if device_ip is not None:
+            host_catalog = {
+                "schema": "ruwac.hosts.v1",
+                "hosts": [{
+                    "id": "physical-speech-fixture",
+                    "name": "Speech acceptance fixture",
+                    "hostname": listen_ip,
+                    "port": manifest["port"],
+                    "username": "picker-ui",
+                    "auth": "PASSWORD",
+                    "fingerprint": manifest["fingerprint"],
+                    "executable": EXECUTABLE,
+                    "socket": SOCKET,
+                }],
+            }
+            (args.state / "physical-host.json").write_text(json.dumps(host_catalog, indent=2) + "\n")
         pending = args.state / "manifest.tmp"
         pending.write_text(json.dumps(manifest))
         pending.rename(args.state / "manifest.json")
         while True:
-            client, _ = listener.accept()
+            client, peer = listener.accept()
+            if device_ip is not None and peer[0] != device_ip:
+                client.close()
+                continue
             threading.Thread(
                 target=serve, args=(client, host_key, password, authorized_key, audit, runs, key_home), daemon=True
             ).start()

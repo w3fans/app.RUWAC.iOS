@@ -39,6 +39,38 @@ and iPad, distribution group, and export-compliance result with the signed IPA
 receipt. Obtain upload approval separately from candidate review. The local
 verifier uses no App Store Connect credential and performs no upload.
 
+## Physical dictation and playback with the SSH fixture
+
+Install the indicated RUWAC build from internal TestFlight. Connect a test Mac
+and one physical device to the same private Wi-Fi. Identify the IPv4 addresses
+of the Mac and that device. Run the existing synthetic SSH responder from the
+checkout with the acceptance dependencies installed, including Paramiko.
+
+```sh
+FIXTURE_PARENT=$(mktemp -d)
+python3 -B tests/ssh_discovery_fixture.py "$FIXTURE_PARENT/run" \
+  --physical-device "$MAC_WIFI_IP" "$DEVICE_WIFI_IP"
+```
+
+Open `physical-host.json` from the generated `run` directory in Files on the
+test device. Use **Import JSON**, check the pin against the local fixture
+manifest and approve the host. The generated JSON contains the pin and SSH
+route. Read the generated password from the local `manifest.json` and enter it
+when connecting. Allow local network access if iOS prompts. The listener
+accepts the specified device IP and uses synthetic panes.
+
+Open session **a** and select its running pane. Dictate a known test phrase and
+review the transcript. Switch to the other pane before approving and confirm
+the transcript stays with the original pane. Return, use **Add to Draft**, and
+confirm it appends without sending. In **Terminal options**, choose **Read
+recent output** and confirm the test output plays. Switch panes while playback is
+active and confirm it stops. On a device that supports the sustained on-device
+recognizer, repeat dictation for 60–90 seconds with natural pauses and check
+that both the first and last phrases appear. Repeat on the other device with a
+new fixture. Record the app build, device family, iOS version, permission behavior, and
+whether either pane received terminal input. With both checks complete, stop
+the local responder.
+
 - [App Store Connect upload requirements](https://developer.apple.com/news/upcoming-requirements/)
 - [Apple distribution and TestFlight workflow](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
 - [Provisioning profile structure](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles)
