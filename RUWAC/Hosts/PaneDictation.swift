@@ -14,7 +14,7 @@ final class PaneDictation: PaneAudioParticipant {
     private(set) var transcript: String
     private(set) var issue: String?
 
-    @ObservationIgnored private var attempt: UUID?
+    @ObservationIgnored private let attempt = PaneDictationAttempt()
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var recognizer: SFSpeechRecognizer?
@@ -40,23 +40,20 @@ final class PaneDictation: PaneAudioParticipant {
         }
         #endif
         PaneAudioFocus.shared.claim(self)
-        let id = UUID()
-        attempt = id
+        let id = attempt.begin()
         phase = .authorizing
         let speechAllowed: Bool = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { status in
                 continuation.resume(returning: status == .authorized)
             }
         }
-        guard attempt == id else { return }
-        guard !Task.isCancelled else { suspend(); return }
+        guard attempt.canContinue(id, onCancel: suspend) else { return }
         guard speechAllowed else {
             finish(issue: "Allow speech recognition in Settings to dictate a draft.")
             return
         }
         let microphoneAllowed = await AVAudioApplication.requestRecordPermission()
-        guard attempt == id else { return }
-        guard !Task.isCancelled else { suspend(); return }
+        guard attempt.canContinue(id, onCancel: suspend) else { return }
         guard microphoneAllowed else {
             finish(issue: "Allow microphone access in Settings to dictate a draft.")
             return
@@ -78,23 +75,23 @@ final class PaneDictation: PaneAudioParticipant {
             transcript = ""
             if #available(iOS 26.0, *),
                let transcriber = await LongFormPaneSpeech.supportedTranscriber(for: .current) {
-                guard attempt == id, !Task.isCancelled else { suspend(); return }
+                guard attempt.canContinue(id, onCancel: suspend) else { return }
                 let session = try await LongFormPaneSpeech.start(transcriber, input: input, format: format) { [weak self] value in
-                    guard let self, self.attempt == id else { return }
+                    guard let self, self.attempt.owns(id) else { return }
                     self.transcript = value
                 } finish: { [weak self] success in
-                    guard let self, self.attempt == id else { return }
+                    guard let self, self.attempt.owns(id) else { return }
                     self.finish(issue: success ? (self.transcript.isEmpty ? "No speech was detected." : nil)
                                                : "Dictation ended early. Review any captured speech.")
                 }
-                guard attempt == id, !Task.isCancelled else {
+                guard attempt.canContinue(id, onCancel: suspend) else {
                     input.removeTap(onBus: 0)
                     session.cancel()
                     return
                 }
                 longForm = session
             } else {
-                guard attempt == id, !Task.isCancelled else { suspend(); return }
+                guard attempt.canContinue(id, onCancel: suspend) else { return }
                 guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable,
                       recognizer.supportsOnDeviceRecognition else {
                     finish(issue: "On-device dictation is unavailable for this language or device.")
@@ -114,10 +111,12 @@ final class PaneDictation: PaneAudioParticipant {
             phase = .recording
             let timeout = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(120)) } catch { return }
-                self?.stop()
+                guard let self, self.attempt.owns(id) else { return }
+                self.stop()
             }
             deadline = timeout
         } catch {
+            guard attempt.canContinue(id, onCancel: suspend) else { return }
             finish(issue: "Couldn’t start on-device dictation.")
         }
     }
@@ -175,7 +174,7 @@ final class PaneDictation: PaneAudioParticipant {
     }
 
     private func finish(issue: String? = nil) {
-        attempt = nil
+        attempt.invalidate()
         deadline?.cancel()
         deadline = nil
         stopAudio()
@@ -197,7 +196,7 @@ final class PaneDictation: PaneAudioParticipant {
             let final = result?.isFinal == true
             let failed = error != nil
             Task { @MainActor [weak self] in
-                guard let self, self.attempt == id else { return }
+                guard let self, self.attempt.owns(id) else { return }
                 if let text, !text.isEmpty { self.transcript = text }
                 if final || failed {
                     self.finish(issue: self.transcript.isEmpty ? "Speech could not be recognized." : nil)

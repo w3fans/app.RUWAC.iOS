@@ -2,6 +2,28 @@ import Testing
 @testable import RUWAC
 
 struct PaneDictationTests {
+    @MainActor @Test func lateStartupCompletionCannotStopTheReplacementDictation() {
+        let attempt = PaneDictationAttempt()
+        let previous = attempt.begin()
+        attempt.invalidate()
+        let replacement = attempt.begin()
+        var stops = 0
+        func suspend() {
+            stops += 1
+            attempt.invalidate()
+        }
+
+        #expect(!attempt.canContinue(previous, cancelled: false, onCancel: suspend))
+        #expect(!attempt.canContinue(previous, cancelled: true, onCancel: suspend))
+        #expect(stops == 0)
+        #expect(attempt.owns(replacement))
+        #expect(attempt.canContinue(replacement, cancelled: false, onCancel: suspend))
+
+        #expect(!attempt.canContinue(replacement, cancelled: true, onCancel: suspend))
+        #expect(!attempt.owns(replacement))
+        #expect(stops == 1)
+    }
+
     @MainActor @Test func reconnectPreservesEachForegroundCommandsUnacceptedTranscript() {
         let drafts = PaneTranscripts()
         let host = SavedHost(name: "Host", hostname: "node", username: "test")
