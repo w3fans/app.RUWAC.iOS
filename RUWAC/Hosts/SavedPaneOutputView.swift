@@ -94,7 +94,7 @@ private struct SavedTerminalPaneView: View {
     let selectTerminal: (SavedTerminalDestination) -> Void
     let returnToAgents: (() -> Void)?
     @Binding var fullscreenDestination: SavedTerminalDestination.ID?
-    private let deliveryJournal = TerminalDeliveryJournal()
+    private let deliveryJournal = TerminalDeliveryJournal(catalog: HostCatalog.applicationFile)
 
     @Environment(PaneTranscripts.self) private var paneTranscripts
     @Environment(\.connectionTabActive) private var tabActive
@@ -191,7 +191,8 @@ private struct SavedTerminalPaneView: View {
     private var canChooseWindow: Bool { canPickSession && memory.observedHost?.socket.isEmpty == false }
 
     private var inputEnabled: Bool {
-        transport != nil && job?.acceptsInput == true && failure == nil && memory.readFailure == nil &&
+        transport != nil && memory.observedHost?.socket.isEmpty == false &&
+        job?.acceptsInput == true && failure == nil && memory.readFailure == nil &&
         memory.snapshot?.ended == false && memory.deliveryNotice == nil && pending == nil && windowRequest == nil && tabActive && scenePhase == .active &&
         transcriptReview == nil && dictation.phase == .idle && dictation.transcript.isEmpty
     }
@@ -712,6 +713,10 @@ private struct SavedTerminalPaneView: View {
             if let issue = failure ?? memory.readFailure {
                 Text(issue).font(.footnote).foregroundStyle(.secondary)
             }
+            if transport != nil, job?.acceptsInput == true, memory.observedHost?.socket.isEmpty == true {
+                Text("Set the daemon socket in the saved host to send terminal input.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if let deliveryNotice = memory.deliveryNotice {
                 Text(deliveryNotice).font(.footnote)
                 Button("I checked the terminal", action: clearReviewedDelivery)
@@ -809,7 +814,7 @@ private struct SavedTerminalPaneView: View {
                             showingAttachment = true
                         }
                             .labelStyle(.iconOnly)
-                            .disabled(!inputEnabled || memory.observedHost?.socket.isEmpty != false)
+                            .disabled(!inputEnabled)
                         Button("Keys") {
                             drafting = false
                             showingKeys = true

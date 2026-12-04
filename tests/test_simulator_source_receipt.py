@@ -39,6 +39,99 @@ class SimulatorSourceReceiptTests(unittest.TestCase):
                     with self.subTest(family=family, missing=missing), self.assertRaisesRegex(ValueError, missing):
                         runner.check_lane(family, summary, report(required - {missing}), required)
 
+    def test_full_lanes_require_swift_testing_and_all_xctest_suites(self):
+        required = runner.simulator_cases(ROOT)
+        new_coverage = {
+            "TerminalDeliveryJournalTests/markerIsDurableAndBoundToTheExactPinnedRouteAndProcess",
+            "TerminalOutputTests/readAloudUsesOnlyRecentVisibleSnapshotText",
+        }
+        for suite in ("SavedHostPasswordTests", "SupportIncidentsTests"):
+            new_coverage.update(runner.xctest_cases(ROOT / "RUWACTests" / f"{suite}.swift", suite))
+        self.assertTrue(new_coverage <= required)
+        self.assertFalse(new_coverage & runner.required_cases(ROOT))
+        summary = dict(result="Passed", failedTests=0, skippedTests=0, expectedFailures=0,
+                       passedTests=len(required), totalTestCount=len(required))
+        for family in ("iPhone", "iPad"):
+            device = dict(platform="iOS Simulator", modelName=family, deviceId=str(UUID(int=1)))
+            nodes = [dict(nodeType="Test Case", nodeIdentifier=name + "()", result="Passed")
+                     for name in sorted(required)]
+            report = dict(devices=[device], testNodes=nodes)
+            runner.check_lane(family, summary, report, required, complete=True)
+            for missing in sorted(new_coverage):
+                incomplete = [node for node in nodes if node["nodeIdentifier"] != missing + "()"]
+                with self.subTest(family=family, missing=missing), self.assertRaisesRegex(ValueError, missing):
+                    runner.check_lane(family, summary, dict(report, testNodes=incomplete),
+                                      required, complete=True)
+            with self.assertRaisesRegex(ValueError, "summary does not match"):
+                runner.check_lane(family, dict(summary, passedTests=79), report, required, complete=True)
+            extra = dict(nodeType="Test Case", nodeIdentifier="Unexpected/example()", result="Passed")
+            with self.assertRaisesRegex(ValueError, "unexpected test cases"):
+                runner.check_lane(family, summary, dict(report, testNodes=nodes + [extra]),
+                                  required, complete=True)
+
+    def test_source_discovery_reports_unsupported_swift_testing_declarations(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp)
+            for target in ("RUWACTests", "RUWACUITests"):
+                shutil.copytree(ROOT / target, source / target)
+            path = source / "RUWACTests/ParameterizedTests.swift"
+            path.write_text("struct ParameterizedTests {\n"
+                            "    @Test(arguments: [1, 2]) func checks(_ value: Int) {}\n"
+                            "}\n")
+            with self.assertRaisesRegex(runner.Rejected, "ParameterizedTests.swift"):
+                runner.simulator_cases(source)
+
+    def test_offline_review_uses_committed_cases_and_matches_report_digests(self):
+        import hashlib
+        from types import SimpleNamespace
+
+        commit = runner.command(["git", "rev-parse", "HEAD"]).decode().strip()
+        _, tree = runner.verified_source(commit)
+        lock = runner.command(["git", "show", f"{commit}:Package.resolved"])
+        required = runner.simulator_cases(ROOT)
+        summary = dict(result="Passed", failedTests=0, skippedTests=0, expectedFailures=0,
+                       passedTests=len(required), totalTestCount=len(required))
+        cases = [dict(nodeType="Test Case", nodeIdentifier=name + "()", result="Passed")
+                 for name in sorted(required)]
+        phone, tablet = map(str, (UUID(int=1), UUID(int=2)))
+        with tempfile.TemporaryDirectory(dir=ROOT) as temp:
+            output = Path(temp)
+            args = SimpleNamespace(output=output, commit=commit, iphone=phone, ipad=tablet)
+            lanes = {}
+            reports = {}
+            for name, family, identifier in (("iphone", "iPhone", phone), ("ipad", "iPad", tablet)):
+                reports[name] = dict(devices=[dict(platform="iOS Simulator", modelName=family,
+                                                   deviceId=identifier)], testNodes=cases)
+                evidence = {}
+                for kind, payload in (("summary", summary), ("tests", reports[name])):
+                    path = output / f"{name}-{kind}.json"
+                    runner.json_file(path, payload)
+                    evidence[path.name] = runner.sha256(path)
+                lanes[name] = dict(status="passed", device_id=identifier, evidence_sha256=evidence)
+            receipt = dict(schema=1, status="passed", stage="complete", source_commit=commit, source_tree=tree,
+                           swift_package_lock_sha256=hashlib.sha256(lock).hexdigest(), simulator_lanes=lanes)
+            receipt_path = output / "receipt.json"
+            runner.json_file(receipt_path, receipt)
+            self.assertTrue(runner.verify_receipt(args))
+
+            runner.json_file(receipt_path, dict(receipt, source_tree="0" * 40))
+            with self.assertRaisesRegex(runner.Rejected, "different source tree"):
+                runner.verify_receipt(args)
+            runner.json_file(receipt_path, receipt)
+
+            missing = next(node["nodeIdentifier"] for node in cases
+                           if node["nodeIdentifier"].startswith("TerminalOutputTests/readAloud"))
+            shortened = [node for node in cases if node["nodeIdentifier"] != missing]
+            path = output / "ipad-tests.json"
+            runner.json_file(path, dict(reports["ipad"], testNodes=shortened))
+            with self.assertRaisesRegex(runner.Rejected, "digest does not match"):
+                runner.verify_receipt(args)
+            lanes["ipad"]["evidence_sha256"][path.name] = runner.sha256(path)
+            runner.json_file(receipt_path, receipt)
+            with self.assertRaisesRegex(runner.Rejected, "iPad requires exactly one passing result"):
+                runner.verify_receipt(args)
+
     def test_device_selection_rejects_reversed_families(self):
         phone, tablet = map(str, (UUID(int=1), UUID(int=2)))
         def device(udid, family):
@@ -73,7 +166,7 @@ class SimulatorSourceReceiptTests(unittest.TestCase):
                     elif "summary" in args:
                         (root / "iphone.xcresult" / "database.sqlite3").write_bytes(b"after export")
                         return json.dumps(dict(result="Passed", failedTests=0, skippedTests=0,
-                                               expectedFailures=0)).encode()
+                                               expectedFailures=0, passedTests=1, totalTestCount=1)).encode()
                     else:
                         return json.dumps(dict(devices=[dict(platform="iOS Simulator", modelName="iPhone",
                                                             deviceId=device)],

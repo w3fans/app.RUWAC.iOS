@@ -19,6 +19,16 @@ jobs:
     if: github.event_name == 'pull_request' || (!inputs.package_only && !inputs.fedora_only)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ruwac: "0.4.96"
+            package_sha256: 4298aa45c422f10c6e9fdd7594a9b5e4bb62c24470a4a375e9a4c2fa633aeb3f
+            current: false
+          - ruwac: "0.6.11"
+            package_sha256: 42c6e4e2de46a694f48438a9deb1a5e8bfc671418336b427e0be95e9e4037633
+            current: true
     container:
       image: swift:6.2.3-noble@sha256:6dd90eb2359663a2cde8f03e9951f488b23134b3b8fce20e9dcb6cada75dd803
     defaults:
@@ -33,17 +43,38 @@ jobs:
           set -euo pipefail
           apt-get update -qq
           apt-get install -y --no-install-recommends ca-certificates curl python3-venv
+      - name: Install the image fixture compiler
+        if: matrix.current
+        run: apt-get install -y --no-install-recommends gcc libc6-dev
       - name: Fetch and verify the Linux engine fixture
+        env:
+          RUWAC_VERSION: ${{ matrix.ruwac }}
+          RUWAC_PACKAGE_SHA256: ${{ matrix.package_sha256 }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          package=ruwac_0.4.96-1_amd64.deb
+          package="ruwac_${RUWAC_VERSION}-1_amd64.deb"
           curl --fail --location --silent --show-error --retry 2 --max-time 60 \
-            --output "$package" "https://github.com/w3fans/RUWAC/releases/download/v0.4.96/$package"
-          echo "4298aa45c422f10c6e9fdd7594a9b5e4bb62c24470a4a375e9a4c2fa633aeb3f  $package" | sha256sum --check
+            --output "$package" "https://github.com/w3fans/RUWAC/releases/download/v${RUWAC_VERSION}/$package"
+          printf '%s  %s\n' "$RUWAC_PACKAGE_SHA256" "$package" | sha256sum --check
           dpkg-deb --extract "$package" ruwac-fixture
       - name: Verify daemon paste and Enter delivery
         run: python3 tests/check_real_paste.py "$RUNNER_TEMP/ruwac-fixture/usr/bin/ruwac"
+      - name: Verify live output and unsubmitted image drafts
+        if: matrix.current
+        run: |
+          set -euo pipefail
+          daemon="$RUNNER_TEMP/ruwac-fixture/usr/bin/ruwac"
+          python3 -B tests/check_live_pane_events.py "$daemon"
+          python3 -B tests/check_image_draft.py "$daemon" --live-events
+      - name: Verify reviewed pane and thread routes
+        if: matrix.current
+        run: |
+          set -euo pipefail
+          daemon="$RUNNER_TEMP/ruwac-fixture/usr/bin/ruwac"
+          python3 -B tests/check_pane_route.py "$daemon"
+          python3 -B tests/check_picker_receipt.py "$daemon"
+          python3 -B tests/check_thread_resume_route.py "$daemon" --live-events
       - name: Prepare the loopback SSH fixture
         run: |
           set -euo pipefail

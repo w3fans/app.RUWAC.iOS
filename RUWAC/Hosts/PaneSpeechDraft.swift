@@ -1,6 +1,31 @@
 import Foundation
 import Observation
 
+/// A suspended recognizer can still return from an asynchronous startup step.
+@MainActor
+final class PaneDictationAttempt {
+    private var current: UUID?
+
+    func begin() -> UUID {
+        let id = UUID()
+        current = id
+        return id
+    }
+
+    func owns(_ id: UUID) -> Bool { current == id }
+
+    func invalidate() { current = nil }
+
+    func canContinue(_ id: UUID, cancelled: Bool = Task.isCancelled, onCancel: () -> Void) -> Bool {
+        guard owns(id) else { return false }
+        if cancelled {
+            onCancel()
+            return false
+        }
+        return true
+    }
+}
+
 enum PaneSpeechText {
     static func append(_ transcript: String, to draft: String) throws -> String {
         let words = transcript.split { character in

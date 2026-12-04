@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Require an explicitly resolved or saved daemon socket before terminal input. Keep output available if the socket cannot be resolved.
+- Keep a restarted dictation session independent of callbacks from earlier attempts.
+- Preserve terminal conceal and colors in colon-delimited SGR sequences.
+- Verify every registered iPhone and iPad test in the exported acceptance reports and exercise the current Linux engine with pinned SSH.
+
 ## v0.2.17i15 - 2026-12-04 - ios
 - Keep the same paused terminal output in view when switching between inline and fullscreen on iOS 18 and later.
 

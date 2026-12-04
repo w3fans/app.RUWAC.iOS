@@ -2,7 +2,7 @@
 
 ## References inspected
 
-The mobile intake verified Android **0.2.17, build 25 stable** and Linux **0.6.3**. The remote package operation was qualified on disposable Fedora 44. Linux remote voice has a separate [iOS transport assessment](REMOTE-VOICE.md).
+The mobile intake verified Android **0.2.17, build 25 stable** and Linux **0.6.11**. The Debian v0.6.11 review matched the published package digest. Prior remote package operations were qualified on disposable Fedora 44 and Ubuntu 24.04. Linux remote voice has a separate [iOS transport assessment](REMOTE-VOICE.md).
 
 The mobile workspace intake verified Android **0.2.15, build 23** and Linux **0.4.99**.
 
@@ -264,4 +264,17 @@ python3 ops/verify-simulators.py .artifacts/cockpit-run --commit "$(git rev-pars
 
 The runner extracts the commit, checks the generated package lock, starts an independent loopback fixture for each lane, and records the Xcode results, hashes, device identity and required case passes in `receipt.json`. A failed run preserves the available evidence.
 
-Both simulator lanes require each SSH fixture, host navigation and host catalog XCTest to pass exactly once. When the source includes the phone SSH key suite, both lanes also require its Keychain cases. The standalone fixture verifier checks the SSH fixture suites only.
+Both simulator lanes require one pass per named XCTest and Swift Testing case in the reviewed unit and UI targets. The summary totals must agree with the reported case list. The runner recognizes the project’s current one-suite-per-file layout and zero-argument test declarations. Extend source discovery when adding a different declaration layout. The standalone fixture verifier checks the SSH fixture suites.
+
+For an offline review inside a checkout, use the authorized runner’s
+`receipt.json` and the four hash-matched simulator reports
+`iphone-summary.json`, `iphone-tests.json`, `ipad-summary.json`, and
+`ipad-tests.json`. Use the reviewed commit and the assigned device UDIDs.
+
+```sh
+python3 ops/verify-simulators.py .artifacts/cockpit-run --verify-receipt --commit "$REVIEWED_COMMIT" --iphone "$PHONE_UDID" --ipad "$TABLET_UDID"
+```
+
+Offline review verifies the reported passes, source tree, dependency lock and
+simulator identities. Establish the origin of the exported evidence with the
+runner owner. Keep its original Xcode logs and result bundles with the run.

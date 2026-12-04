@@ -210,7 +210,7 @@ class Fixture(paramiko.ServerInterface):
         first_session = self.username in FIRST_SESSION_USERS and command == FIRST_SESSION_COMMAND
         status_command = DAEMON_DEFAULT_STATUS if self.username == "daemon-default-start-ui" else DAEMON_STATUS_COMMAND
         daemon_command = command if self.username in DAEMON_START_USERS and command in {status_command, DAEMON_START_COMMAND} else None
-        allows_default_request = self.username == "daemon-default-start-ui" and command == DAEMON_DEFAULT_REQUEST
+        allows_default_request = self.username in {"daemon-default-start-ui", "unresolved-input"} and command == DAEMON_DEFAULT_REQUEST
         accepted = (command == COMMAND or allows_default_request or is_thread_command or event_id is not None
                     or image_command is not None or key_command is not None or package_command or daemon_command is not None or first_session)
         is_route_probe = False
@@ -227,7 +227,7 @@ class Fixture(paramiko.ServerInterface):
         return accepted
 
 
-INTERACTIVE.update({"changed-after-paste", "lost-enter", "key-confirmation", "shell-window", "terminal-choices"})
+INTERACTIVE.update({"changed-after-paste", "lost-enter", "key-confirmation", "shell-window", "terminal-choices", "unresolved-input"})
 
 
 class Terminal:

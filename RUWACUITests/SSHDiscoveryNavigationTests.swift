@@ -379,6 +379,41 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testUnresolvedDaemonKeepsOutputAndDraftAvailableWithInputDisabled() throws {
+        let fixture = try Fixture.read()
+        let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint,
+                                    username: "unresolved-input", socket: "")
+        try tapWhenReady(app.buttons["Discover Sessions"])
+        try signIn(app, password: fixture.password)
+        try tapWhenReady(app.buttons["SSH fixture session"])
+        try tapWhenReady(app.buttons["pane_" + String(repeating: "2", count: 32)])
+
+        let snapshot = app.staticTexts["snapshot-output"]
+        XCTAssertTrue(waitForLabel(snapshot, containing: "Paste receipts 0\nEnter receipts 0"))
+        let draft = app.textFields["terminal-draft"]
+        try tapWhenReady(draft)
+        draft.typeText("unsent fixture draft")
+        XCTAssertEqual(draft.value as? String, "unsent fixture draft")
+        if app.buttons["Hide Keyboard"].exists {
+            try tapWhenReady(app.buttons["Hide Keyboard"])
+        }
+
+        let warning = app.staticTexts["Set the daemon socket in the saved host to send terminal input."]
+        XCTAssertTrue(warning.waitForExistence(timeout: 8))
+        for title in ["Send to terminal", "Enter", "Attach Image"] {
+            let button = app.buttons[title]
+            XCTAssertTrue(button.exists, title)
+            XCTAssertFalse(button.isEnabled, title)
+        }
+        let current = snapshot.label
+        let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(
+            format: "label != %@ AND label CONTAINS %@", current, "Paste receipts 0\nEnter receipts 0"
+        ), object: snapshot)
+        XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 12), .completed)
+        XCTAssertEqual(draft.value as? String, "unsent fixture draft")
+    }
+
+    @MainActor
     func testInstalledDaemonStartRequiresApprovalAndReusesPinnedSession() throws {
         try verifyInstalledDaemonStart(account: "daemon-start-ui", socket: "/fixture/socket path")
     }

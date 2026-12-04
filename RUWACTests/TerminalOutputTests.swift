@@ -63,6 +63,28 @@ struct TerminalOutputTests {
         ])
     }
 
+    @Test func rendersColonColorsAlongsideLegacySgrAndConceal() {
+        let input = "A\u{1b}[38:2::9:8:7;48;5;39;8mMuted\u{1b}[28;48:5:255mB\u{1b}[0mC"
+        let output = TerminalOutput(input, format: .ansi)
+        #expect(output.runs == [
+            .init(text: "A", style: .init()),
+            .init(text: "Muted", style: .init(foreground: 0x090807, background: 0x00afff, hidden: true)),
+            .init(text: "B", style: .init(foreground: 0x090807, background: 0xeeeeee)),
+            .init(text: "C", style: .init())
+        ])
+        for format: CaptureFormat? in [.ansi, .plain, nil] {
+            let snapshot = TerminalOutput(input, format: format)
+            #expect(snapshot.plainText == "A     BC")
+            #expect(snapshot.speechExcerpt == "ABC")
+        }
+    }
+
+    @Test func unsupportedColonFieldsPreserveFollowingStyles() {
+        let input = "\u{1b}[4:3;38:2::999:4:5;1mBold\u{1b}[0m"
+        let output = TerminalOutput(input, format: .ansi)
+        #expect(output.runs == [.init(text: "Bold", style: .init(bold: true))])
+    }
+
     @Test func escapeStringsAndNonStyleCommandsStayOutOfDisplayText() {
         let input = "A\u{1b}]52;c;clipboard-payload\u{7}\u{1b}[2J\u{1b}Pignored\u{1b}\\"
             + "\u{009D}title\u{009C}B\u{1b}[38;2;999;1;2mC\u{1b}["
