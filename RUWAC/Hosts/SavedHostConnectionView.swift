@@ -517,6 +517,10 @@ struct SSHPasswordSheet: View {
                     }
                 }
             }
+            .task {
+                await Task.yield()
+                if !Task.isCancelled { passwordFocused = true }
+            }
             .navigationTitle("SSH Sign-In")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

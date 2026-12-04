@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Focus the secure SSH password field when the sign-in sheet opens on iPhone and iPad.
 - Read the full visible terminal snapshot and stop live playback if the verified foreground process changes.
 - Preserve the paused terminal viewport when switching between inline and fullscreen on iOS 17 and later.
 - Continue on-device dictation across completed phrases when using the fallback speech recognizer.

@@ -1132,13 +1132,13 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func signIn(_ app: XCUIApplication, password: String) throws {
+    private func signIn(_ app: XCUIApplication, password: String, tapPasswordField: Bool = true) throws {
         let field = app.secureTextFields["ssh-password"]
         guard field.waitForExistence(timeout: 8) else {
             XCTFail("SSH password prompt did not appear")
             throw NSError(domain: "Fixture", code: 1)
         }
-        try tapWhenReady(field)
+        if tapPasswordField { try tapWhenReady(field) }
         field.typeText(password)
         try tapWhenReady(app.buttons["ssh-submit-password"])
     }
@@ -1190,7 +1190,7 @@ extension SSHDiscoveryNavigationTests {
         let fixture = try Fixture.read()
         let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "picker-ui")
         try tapWhenReady(app.buttons["Discover Sessions"])
-        try signIn(app, password: fixture.password)
+        try signIn(app, password: fixture.password, tapPasswordField: false)
         try tapWhenReady(app.buttons["a"].firstMatch)
         try tapWhenReady(app.buttons["pane_" + String(repeating: "2", count: 32)])
         let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
@@ -1212,7 +1212,7 @@ extension SSHDiscoveryNavigationTests {
         try tapWhenReady(app.buttons["Hide draft"])
 
         try tapWhenReady(app.buttons["Reconnect SSH"])
-        try signIn(app, password: fixture.password)
+        try signIn(app, password: fixture.password, tapPasswordField: false)
         XCTAssertTrue(app.staticTexts["Live output · Connected"].waitForExistence(timeout: 12))
         try tapWhenReady(app.buttons["Review draft"])
         XCTAssertEqual(draft.value as? String, "unsent disconnected draft")
