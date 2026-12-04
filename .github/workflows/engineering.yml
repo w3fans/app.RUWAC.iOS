@@ -12,3 +12,18 @@ jobs:
           persist-credentials: false
       - run: python3 ops/check_engineering.py
       - run: python3 -m unittest discover -s tests -p test_engineering.py -v
+  portable-qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run portable qualification tests
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m venv "$RUNNER_TEMP/qualification-venv"
+          python="$RUNNER_TEMP/qualification-venv/bin/python"
+          "$python" -m pip install --disable-pip-version-check 'paramiko==4.0.0'
+          "$python" -B -m unittest discover -s tests -v

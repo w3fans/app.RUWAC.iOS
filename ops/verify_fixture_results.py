@@ -37,7 +37,7 @@ def required_cases(root):
     return cases
 
 
-def check_lane(family, summary, report, required):
+def check_lane(family, summary, report, required, *, complete=False):
     if summary.get("result") != "Passed" or any(
         summary.get(key) != 0 for key in ("failedTests", "skippedTests", "expectedFailures")
     ):
@@ -57,6 +57,11 @@ def check_lane(family, summary, report, required):
     for key in sorted(required):
         if outcomes[key] != ["Passed"]:
             raise ValueError(f"{family} requires exactly one passing result for {key}")
+    if complete:
+        if outcomes.keys() != required:
+            raise ValueError(f"{family} reported unexpected test cases: {', '.join(sorted(outcomes.keys() - required))}")
+        if any(summary.get(key) != len(required) for key in ("passedTests", "totalTestCount")):
+            raise ValueError(f"{family} summary does not match the {len(required)} named passes")
     return identifier
 
 
