@@ -1,10 +1,15 @@
 # Native remote voice on iPhone and iPad
 
-Linux RUWAC 0.6.1 was published with Fedora 44 desktop packages. The Linux 0.6.0 change introduced opt-in bidirectional voice for Codex and Claude Code over verified SSH. The Linux acceptance notes cover generated audio, terminal continuity, and revocation. They still call for signed-in provider and physical audio acceptance. [Linux release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.1) · [Linux remote voice specification](https://github.com/w3fans/RUWAC/blob/v0.6.1/spec/RUWAC_REMOTE_VOICE.md)
+Linux RUWAC `0.6.0` introduced opt-in bidirectional voice for Codex and Claude
+Code over verified SSH. In the current `0.6.13` reference, the published
+acceptance record includes the signed `0.6.12` desktop passing generated audio
+in both directions on an isolated Linux audio graph. It covers device loss and
+cleanup on disconnect. Physical microphone and speaker tests and signed-in
+provider voice are still open. [Linux remote voice specification](https://github.com/w3fans/RUWAC/blob/v0.6.13/spec/RUWAC_REMOTE_VOICE.md) · [Published Linux acceptance](https://github.com/w3fans/RUWAC/blob/v0.6.13/spec/RUWAC_ACCEPTANCE_STATUS.md)
 
 ## Transport compatibility
 
-Linux Desktop creates a private PipeWire graph and uses OpenSSH to forward its PulseAudio Unix socket to an agent-specific endpoint. The Linux launch helper configures one new agent process to use that endpoint. It holds a private directory lock and retires the socket when sharing stops. Existing agent processes keep their launch environment. [Linux SSH transport](https://github.com/w3fans/RUWAC/blob/v0.6.1/ruwac/desktop/src/ssh_transport.rs) · [Linux launch helper](https://github.com/w3fans/RUWAC/blob/v0.6.1/scripts/remote-agent.py)
+Linux Desktop creates a private PipeWire graph and uses OpenSSH to forward its PulseAudio Unix socket to an agent-specific endpoint. The Linux launch helper configures one new agent process to use that endpoint. It holds a private directory lock and retires the socket when sharing stops. Existing agent processes keep their launch environment. [Linux SSH transport](https://github.com/w3fans/RUWAC/blob/v0.6.13/ruwac/desktop/src/ssh_transport.rs) · [Linux launch helper](https://github.com/w3fans/RUWAC/blob/v0.6.13/scripts/remote-agent.py)
 
 The pinned SwiftNIO SSH dependency exposes session channels and TCP forwarding. The Linux route uses OpenSSH Unix-socket forwarding. An iOS adaptation needs both a compatible media channel and a way to expose per-agent audio devices on Linux. A TCP listener would still require an audio broker and agent-ownership checks. [SwiftNIO SSH channel and forwarding interfaces](https://github.com/apple/swift-nio-ssh/blob/0.15.2/Sources/NIOSSH/Docs.docc/index.md)
 
