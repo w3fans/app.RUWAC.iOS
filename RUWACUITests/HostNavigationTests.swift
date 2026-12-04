@@ -15,7 +15,7 @@ final class HostNavigationTests: XCTestCase {
         XCTAssertTrue(original.contains("24 checks passed"))
 
         app.buttons["Terminal options"].tap()
-        XCTAssertTrue(app.buttons["Read recent output"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Read output"].waitForExistence(timeout: 8))
         app.buttons["Turn terminal colors off"].tap()
         XCTAssertEqual(output.label, original)
 
@@ -28,7 +28,7 @@ final class HostNavigationTests: XCTestCase {
         app.buttons["fullscreen-refresh"].tap()
         XCTAssertTrue(exit.waitForExistence(timeout: 8))
         app.buttons["fullscreen-terminal-options"].tap()
-        XCTAssertTrue(app.buttons["Read recent output"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Read output"].waitForExistence(timeout: 8))
         app.buttons["Turn terminal colors on"].tap()
         XCTAssertEqual(fullscreenOutput.label, original)
         exit.tap()
