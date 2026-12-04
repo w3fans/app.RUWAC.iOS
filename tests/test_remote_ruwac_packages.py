@@ -221,8 +221,32 @@ class PerUserPackageTests(unittest.TestCase):
         self.review = dict(tag='v0.6.3', commit='a' * 40, digest='b' * 64, installed=None, desktop=False)
         self.assets = {self.name: ('package', 1, 'b' * 64), self.name + '.sigstore.json': ('attestation', 1, 'c' * 64)}
 
+    def test_release_without_fedora_assets_can_be_reviewed_from_source(self):
+        names = ('quality', 'privacy')
+        jobs = [{'name': name, 'conclusion': 'success'} for name in names]
+        run = dict(id=1, head_sha=self.review['commit'], head_branch='main', path='.github/workflows/quality.yml')
+        release = {'assets': [{'name': 'ruwac_0.6.3-1_amd64.deb'}]}
+        with patch.object(PACKAGES, 'stable_linux_release', return_value=(release, self.review['tag'])), \
+                patch.object(PACKAGES, 'release_commit', return_value=self.review['commit']), \
+                patch.object(PACKAGES, 'api_object', side_effect=[{'workflow_runs': [run]}, {'jobs': jobs}]):
+            review, _, assets = PACKAGES.per_user_release(None, False, ('testing-bundle', 'source-build'))
+        self.assertEqual(review, {key: value for key, value in self.review.items() if key != 'digest'}
+                         | {'delivery': 'source-build'})
+        self.assertEqual(assets, {})
+
+        with patch.object(PACKAGES, 'stable_linux_release', return_value=(release, self.review['tag'])), \
+                patch.object(PACKAGES, 'release_commit', return_value=self.review['commit']):
+            with self.assertRaisesRegex(RuntimeError, 'lacks source build tools'):
+                PACKAGES.per_user_release(None, False, ('testing-bundle',))
+
+        release['assets'].append({'name': self.name + '.sigstore.json'})
+        with patch.object(PACKAGES, 'stable_linux_release', return_value=(release, self.review['tag'])), \
+                patch.object(PACKAGES, 'release_commit', return_value=self.review['commit']):
+            with self.assertRaisesRegex(RuntimeError, 'lacks a required asset'):
+                PACKAGES.per_user_release(None, False, ('testing-bundle', 'source-build'))
+
     def test_per_user_review_is_read_only_and_refuses_a_replaced_release(self):
-        with patch.object(PACKAGES, 'user_package_delivery', return_value='testing-bundle'), \
+        with patch.object(PACKAGES, 'user_package_deliveries', return_value=('testing-bundle',)), \
                 patch.object(PACKAGES, 'installed_user_package', return_value=(None, False)), \
                 patch.object(PACKAGES, 'per_user_release', return_value=(self.review, self.name, self.assets)), \
                 patch.object(PACKAGES, 'download_release_asset') as download:
@@ -236,7 +260,7 @@ class PerUserPackageTests(unittest.TestCase):
     def test_approval_uses_exact_attestation_without_sudo_and_retains_desktop(self):
         selected = str(self.prefix / 'bin/ruwac')
         review = dict(self.review, installed='0.6.2', desktop=True)
-        with patch.object(PACKAGES, 'user_package_delivery', return_value='testing-bundle'), \
+        with patch.object(PACKAGES, 'user_package_deliveries', return_value=('testing-bundle',)), \
                 patch.object(PACKAGES, 'installed_user_package',
                              side_effect=[('0.6.2', True), ('0.6.2', True), ('0.6.3', True)]), \
                 patch.object(PACKAGES, 'per_user_release', return_value=(review, self.name, self.assets)), \
@@ -257,7 +281,7 @@ class PerUserPackageTests(unittest.TestCase):
     def test_current_user_release_checks_the_exact_commit_without_reinstalling(self):
         selected = str(self.prefix / 'bin/ruwac')
         review = dict(self.review, installed='0.6.3')
-        with patch.object(PACKAGES, 'user_package_delivery', return_value='testing-bundle'), \
+        with patch.object(PACKAGES, 'user_package_deliveries', return_value=('testing-bundle',)), \
                 patch.object(PACKAGES, 'installed_user_package', return_value=('0.6.3', False)) as installed, \
                 patch.object(PACKAGES, 'per_user_release', return_value=(review, self.name, self.assets)), \
                 patch.object(PACKAGES, 'download_release_asset') as download:
@@ -272,7 +296,7 @@ class PerUserPackageTests(unittest.TestCase):
     def test_source_approval_cannot_switch_to_the_bundle_or_another_commit(self):
         review = dict(self.review, delivery='source-build')
         review.pop('digest')
-        with patch.object(PACKAGES, 'user_package_delivery', return_value='source-build'), \
+        with patch.object(PACKAGES, 'user_package_deliveries', return_value=('source-build',)), \
                 patch.object(PACKAGES, 'installed_user_package', return_value=(None, False)), \
                 patch.object(PACKAGES, 'per_user_release', return_value=(review, self.name, self.assets)), \
                 patch.object(PACKAGES, 'build_user_source') as build:
@@ -304,7 +328,7 @@ class PerUserPackageTests(unittest.TestCase):
         review.pop('digest')
         selected = str(self.prefix / 'bin/ruwac')
         with tempfile.TemporaryDirectory() as cache, \
-                patch.object(PACKAGES, 'user_package_delivery', return_value='source-build'), \
+                patch.object(PACKAGES, 'user_package_deliveries', return_value=('testing-bundle', 'source-build')), \
                 patch.object(PACKAGES, 'installed_user_package',
                              side_effect=[(None, False), (None, False), ('0.6.3', False)]) as installed, \
                 patch.object(PACKAGES, 'per_user_release', return_value=(review, self.name, self.assets)), \

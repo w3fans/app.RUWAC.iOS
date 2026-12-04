@@ -382,24 +382,25 @@ SOURCE_BUILD_SECONDS = 1800
 SOURCE_BUILD_TOOLS = ('git', 'cargo', 'cc', 'pkg-config')
 
 
-def user_package_delivery(current, prefix):
+def user_package_deliveries(current, prefix):
     if (os.geteuid() == 0 or sys.version_info < (3, 12) or platform.system() != 'Linux'
             or distribution_install() or (current is not None and current != str(prefix / 'bin/ruwac'))):
-        return None
+        return ()
     architecture = platform.machine()
     if architecture not in ('x86_64', 'aarch64'):
-        return None
+        return ()
     try:
         values = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line)
         if (values.get('ID', '').strip('"'), values.get('VERSION_ID', '').strip('"')) != ('fedora', '44'):
-            return None
+            return ()
     except (OSError, ValueError):
-        return None
+        return ()
+    deliveries = []
     if architecture == 'x86_64' and shutil.which('gh'):
-        return 'testing-bundle'
+        deliveries.append('testing-bundle')
     if all(shutil.which(tool) for tool in SOURCE_BUILD_TOOLS):
-        return 'source-build'
-    return None
+        deliveries.append('source-build')
+    return tuple(deliveries)
 
 
 def user_directory(path, *, create=False):
@@ -467,7 +468,7 @@ def installed_user_package(prefix, current, expected_commit=None):
     return version, desktop
 
 
-def per_user_release(installed, desktop, delivery):
+def per_user_release(installed, desktop, deliveries):
     release, tag = stable_linux_release()
     version = tag[1:]
     commit = release_commit(tag)
@@ -476,7 +477,19 @@ def per_user_release(installed, desktop, delivery):
                 'ruwac-desktop-' + version + '-1.fc44.x86_64.rpm']
     limits = {item: MAX_TESTING_BUNDLE for item in packages}
     limits.update({item + '.sigstore.json': 1024 * 1024 for item in packages})
-    assets = verified_release_assets(release, tag, limits)
+    delivery = deliveries[0]
+    assets = {}
+    if delivery == 'testing-bundle':
+        published = release.get('assets')
+        if not isinstance(published, list) or any(
+                not isinstance(asset, dict) or not isinstance(asset.get('name'), str) for asset in published):
+            raise RuntimeError('Invalid metadata for RUWAC release assets.')
+        if any(asset['name'] in limits for asset in published):
+            assets = verified_release_assets(release, tag, limits)
+        elif 'source-build' in deliveries:
+            delivery = 'source-build'
+        else:
+            raise RuntimeError('The stable RUWAC release has no Fedora testing bundle and this host lacks source build tools.')
     runs = api_object('/actions/runs?head_sha=' + commit + '&event=push&per_page=100').get('workflow_runs', [])
     matching = [run['id'] for run in runs if run.get('head_sha') == commit and run.get('head_branch') == 'main'
                 and run.get('path') == '.github/workflows/quality.yml' and type(run.get('id')) is int]
@@ -648,12 +661,12 @@ def build_user_source(directory, review):
 
 
 def per_user_operation(operation, approved, current, prefix):
-    delivery = user_package_delivery(current, prefix)
-    if delivery is None:
+    deliveries = user_package_deliveries(current, prefix)
+    if not deliveries:
         raise RuntimeError('Per-user maintenance requires Fedora 44, Python 3.12 or later and either GitHub CLI on '
                            'x86-64 or the native source build tools. Use a non-root account without another active installation.')
     installed, desktop = installed_user_package(prefix, current)
-    review, name, assets = per_user_release(installed, desktop, delivery)
+    review, name, assets = per_user_release(installed, desktop, deliveries)
     if operation == 'inspect-user':
         return dict(supported=True, installed=installed is not None, managed=installed is not None, user=review)
     if approved != review or (operation == 'install') != (installed is None):
@@ -664,6 +677,7 @@ def per_user_operation(operation, approved, current, prefix):
         return dict(status='The verified per-user RUWAC release is current.', changed=False)
     if installed and tuple(map(int, installed.split('.'))) > tuple(map(int, expected_version.split('.'))):
         raise RuntimeError('A newer user installation is already active. No downgrade was performed.')
+    delivery = review.get('delivery', 'testing-bundle')
     with ExitStack() as preparation:
         if delivery == 'testing-bundle':
             directory = Path(preparation.enter_context(tempfile.TemporaryDirectory(prefix='ruwac-user-package-')))
@@ -681,7 +695,7 @@ def per_user_operation(operation, approved, current, prefix):
             directory = Path(preparation.enter_context(tempfile.TemporaryDirectory(prefix='source-', dir=cache)))
             bundle, target, env = build_user_source(directory, review)
         current = default_binary()
-        if (user_package_delivery(current, prefix) != delivery
+        if (delivery not in user_package_deliveries(current, prefix)
                 or installed_user_package(prefix, current) != (installed, desktop)):
             raise RuntimeError('The host’s per-user RUWAC installation changed during review.')
         installer_path = bundle / ('install-user.py' if target is None else 'scripts/install-user.py')
@@ -702,7 +716,7 @@ def package_operation(operation, reviewed=None, fedora=None, user=None):
     prefix = Path.home() / '.local'
     if operation == 'inspect-user' or user is not None:
         return per_user_operation(operation, user, current, prefix)
-    if current == str(prefix / 'bin/ruwac') and user_package_delivery(current, prefix):
+    if current == str(prefix / 'bin/ruwac') and user_package_deliveries(current, prefix):
         if operation != 'inspect':
             raise RuntimeError('Review the per-user installation before making changes.')
         return dict(supported=False, installed=True, managed=True, per_user_available=True)
@@ -715,7 +729,7 @@ def package_operation(operation, reviewed=None, fedora=None, user=None):
     if reviewed is not None:
         raise RuntimeError('The host no longer supports the reviewed Debian delivery.')
     if operation == "inspect":
-        per_user = user_package_delivery(current, prefix) is not None
+        per_user = bool(user_package_deliveries(current, prefix))
         try:
             supported = fedora_copr_supported()
         except RuntimeError as error:
