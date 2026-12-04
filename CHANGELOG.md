@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Continue on-device dictation across completed phrases when using the fallback speech recognizer.
 - Search saved hosts by name, address, or group.
 - Review a Fedora source build when the current release has no testing bundle and the host has the required build tools.
 - Open Terminal Key Confirmations from About and Support before connecting to a host.

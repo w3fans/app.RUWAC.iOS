@@ -4,7 +4,7 @@ import Observation
 /// A suspended recognizer can still return from an asynchronous startup step.
 @MainActor
 final class PaneDictationAttempt {
-    private var current: UUID?
+    private(set) var current: UUID?
 
     func begin() -> UUID {
         let id = UUID()
@@ -23,6 +23,28 @@ final class PaneDictationAttempt {
             return false
         }
         return true
+    }
+}
+
+/// Partial results replace the current phrase. Only completed phrases carry into the next request.
+struct PaneSpeechPhrases {
+    private var current: UUID?
+    private var completed = ""
+
+    mutating func begin() -> UUID {
+        let id = UUID()
+        current = id
+        return id
+    }
+
+    func owns(_ id: UUID) -> Bool { current == id }
+
+    mutating func update(_ text: String?, final: Bool, for id: UUID) -> String? {
+        guard owns(id), let text = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return nil }
+        let transcript = completed.isEmpty ? text : completed + " " + text
+        if final { completed = transcript }
+        return transcript
     }
 }
 
