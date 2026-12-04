@@ -81,25 +81,33 @@ final class HostCatalogNavigationTests: XCTestCase {
         let support = app.buttons["About and Support"]
         XCTAssertTrue(support.waitForExistence(timeout: 12))
         support.tap()
+        let confirmations = app.buttons["support-terminal-key-confirmations"]
+        let form = app.collectionViews.containing(.button, identifier: "support-terminal-key-confirmations").firstMatch
+        XCTAssertTrue(form.waitForExistence(timeout: 12))
         let diagnostics = app.staticTexts["support-diagnostics"]
-        XCTAssertTrue(diagnostics.waitForExistence(timeout: 12))
+        for _ in 0..<2 where !diagnostics.isHittable { form.swipeUp(velocity: .slow) }
+        guard diagnostics.waitForExistence(timeout: 12) else {
+            XCTFail("Could not find diagnostics in About and Support.")
+            return
+        }
         XCTAssertTrue(diagnostics.label.contains("RUWAC"))
         XCTAssertTrue(diagnostics.label.contains("Device family"))
         XCTAssertTrue(diagnostics.label.contains("SSH: pinned host verification"))
         XCTAssertTrue(diagnostics.label.contains("Microphone permission"))
         XCTAssertTrue(diagnostics.label.contains("Recent system reports"))
 
-        let confirmations = app.buttons["support-terminal-key-confirmations"]
-        XCTAssertTrue(confirmations.waitForExistence(timeout: 12))
+        for _ in 0..<2 where !confirmations.isHittable { form.swipeDown(velocity: .slow) }
+        XCTAssertTrue(confirmations.isHittable)
         confirmations.tap()
         let settings = app.navigationBars["Terminal Key Confirmations"]
         XCTAssertTrue(settings.waitForExistence(timeout: 12))
         XCTAssertTrue(app.switches["Confirm Enter"].exists)
         settings.buttons["Done"].tap()
-        XCTAssertTrue(diagnostics.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.navigationBars["About and Support"].waitForExistence(timeout: 12))
 
         let feedback = app.buttons["Report a Problem"]
-        XCTAssertTrue(feedback.waitForExistence(timeout: 12))
+        for _ in 0..<2 where !feedback.isHittable { form.swipeUp(velocity: .slow) }
+        XCTAssertTrue(feedback.isHittable)
         feedback.tap()
         let reviewed = app.switches["Include diagnostics"]
         XCTAssertTrue(reviewed.waitForExistence(timeout: 12))

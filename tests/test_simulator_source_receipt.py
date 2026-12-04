@@ -43,7 +43,7 @@ class SimulatorSourceReceiptTests(unittest.TestCase):
         required = runner.simulator_cases(ROOT)
         new_coverage = {
             "TerminalDeliveryJournalTests/markerIsDurableAndBoundToTheExactPinnedRouteAndProcess",
-            "TerminalOutputTests/readAloudUsesOnlyRecentVisibleSnapshotText",
+            "TerminalOutputTests/readAloudChunksTheFullVisibleSnapshotWithoutBreakingGraphemes",
         }
         for suite in ("SavedHostPasswordTests", "SupportIncidentsTests"):
             new_coverage.update(runner.xctest_cases(ROOT / "RUWACTests" / f"{suite}.swift", suite))
