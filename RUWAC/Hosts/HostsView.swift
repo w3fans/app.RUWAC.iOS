@@ -27,6 +27,7 @@ struct HostsView: View {
     let catalog: HostCatalog
     @State private var selection: Selection?
     @State private var sidebarSelection: Selection?
+    @State private var search = ""
     @State private var openHosts = OpenHostTabs()
     @State private var workspaces: [HostTabIdentity: SavedHostWorkspace] = [:]
     @State private var sheet: Sheet?
@@ -45,8 +46,10 @@ struct HostsView: View {
                         Button("Retry", action: catalog.reload)
                     } else if catalog.hosts.isEmpty {
                         Text("No saved hosts").foregroundStyle(.secondary)
+                    } else if filteredHosts.isEmpty {
+                        Text("No matching hosts").foregroundStyle(.secondary)
                     } else {
-                        ForEach(catalog.hosts) { host in
+                        ForEach(filteredHosts) { host in
                             NavigationLink(value: Selection.saved(host.id)) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(verbatim: host.name)
@@ -60,15 +63,18 @@ struct HostsView: View {
                     }
                     if readingFile { ProgressView("Reading host JSON…") }
                 }
-                Section("Demo hosts") {
-                    ForEach(DemoHost.allCases) { host in
-                        NavigationLink(value: Selection.demo(host)) {
-                            Label(host.title, systemImage: "server.rack")
+                if search.isEmpty {
+                    Section("Demo hosts") {
+                        ForEach(DemoHost.allCases) { host in
+                            NavigationLink(value: Selection.demo(host)) {
+                                Label(host.title, systemImage: "server.rack")
+                            }
                         }
                     }
                 }
             }
             .navigationTitle("Hosts")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search hosts")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("About and Support", systemImage: "info.circle") { sheet = .support }
@@ -164,6 +170,13 @@ struct HostsView: View {
             Button("OK") { importError = nil }
         } message: {
             Text(importError ?? "")
+        }
+    }
+
+    private var filteredHosts: [SavedHost] {
+        guard !search.isEmpty else { return catalog.hosts }
+        return catalog.hosts.filter { host in
+            [host.name, host.hostname, host.group].contains { $0.localizedCaseInsensitiveContains(search) }
         }
     }
 
