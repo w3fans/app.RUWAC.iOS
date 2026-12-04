@@ -107,13 +107,14 @@ private struct SnapshotView: View {
     @State private var colors = true
     @State private var fullscreen = false
     @State private var following = true
+    @State private var viewport = TerminalViewport()
 
     var body: some View {
         RemoteContent(loading: "Loading snapshot…", failure: "Couldn't Load Snapshot", retainDuringRefresh: true) {
             try await client.snapshot(of: terminal.pane, format: .ansi)
         } content: { snapshot, refresh in
             SnapshotPresentation(title: terminal.title, snapshot: snapshot, isDemo: true, colors: $colors,
-                                 fullscreen: $fullscreen, following: $following, refresh: refresh) { _ in
+                                 fullscreen: $fullscreen, following: $following, viewport: viewport, refresh: refresh) { _ in
                 EmptyView()
             } footer: { _ in
                 EmptyView()
@@ -131,6 +132,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     @Binding var colors: Bool
     @Binding var fullscreen: Bool
     @Binding var following: Bool
+    let viewport: TerminalViewport
     let refresh: () -> Void
     var statusOverride: LocalizedStringKey? = nil
     var canFollow = false
@@ -166,6 +168,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                 .padding()
             Divider()
             SnapshotOutputView(output: output, colors: colors, identifier: "snapshot-output", follows: followsLatest,
+                               viewport: viewport, viewportActive: tabActive && !fullscreen,
                                pauseFollowing: pauseFollowing, pickerOptions: pickerOptions,
                                pickerEnabled: pickerEnabled, choosePickerOption: choosePickerOption)
         }
@@ -216,8 +219,8 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
         }) {
             NavigationStack {
                 SnapshotOutputView(output: output, colors: colors, identifier: "fullscreen-snapshot-output",
-                                   follows: followsLatest, pauseFollowing: pauseFollowing, pickerOptions: pickerOptions,
-                                   pickerEnabled: pickerEnabled, choosePickerOption: choosePickerOption)
+                                   follows: followsLatest, viewport: viewport, viewportActive: tabActive && fullscreen,
+                                   pauseFollowing: pauseFollowing, pickerOptions: pickerOptions, pickerEnabled: pickerEnabled, choosePickerOption: choosePickerOption)
                     .safeAreaInset(edge: .bottom, spacing: 0) { footer(true) }
                     .navigationTitle(title)
                     .navigationBarTitleDisplayMode(.inline)
@@ -320,12 +323,29 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     }
 }
 
+// Stored with the terminal pane. Geometry changes during a drag do not invalidate the snapshot view.
+@MainActor
+final class TerminalViewport {
+    var pausedPosition: CGPoint?
+}
+
 private struct SnapshotOutputView: View {
     @AppStorage(TerminalAppearance.preferenceKey) private var appearance = TerminalAppearance.system
+    @State private var visible = TerminalViewport()
+    @State private var restoreTarget: RestoreTarget?
+    @State private var restoring = true
+
+    private struct RestoreTarget: Identifiable {
+        let id = UUID()
+        let offset: CGPoint
+    }
+
     let output: TerminalOutput
     let colors: Bool
     let identifier: String
     let follows: Bool
+    let viewport: TerminalViewport
+    let viewportActive: Bool
     let pauseFollowing: () -> Void
     let pickerOptions: [TerminalPickerChoice]
     let pickerEnabled: Bool
@@ -336,7 +356,7 @@ private struct SnapshotOutputView: View {
             ContentUnavailableView("No Output", systemImage: "text.alignleft")
         } else {
             ScrollViewReader { reader in
-                ScrollView([.vertical, .horizontal]) {
+                positioned(ScrollView([.vertical, .horizontal]) {
                     VStack(alignment: .leading, spacing: 0) {
                         outputContent
                             .foregroundStyle(appearance.foreground)
@@ -345,7 +365,27 @@ private struct SnapshotOutputView: View {
                             .padding()
                         Color.clear.frame(height: 1).id("snapshot-end")
                     }
-                }
+                    .overlay(alignment: .topLeading) {
+                        if let target = restoreTarget {
+                            Color.clear.frame(width: 1, height: 1)
+                                .id(target.id)
+                                .onGeometryChange(for: CGRect.self) { geometry in
+                                    geometry.frame(in: .global)
+                                } action: { frame in
+                                    guard !frame.isEmpty, restoring else { return }
+                                    Task { @MainActor in
+                                        guard restoring, viewportActive, restoreTarget?.id == target.id else { return }
+                                        reader.scrollTo(target.id, anchor: .topLeading)
+                                        restoring = false
+                                    }
+                                }
+                                .padding(.leading, target.offset.x)
+                                .padding(.top, target.offset.y)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                })
                 .accessibilityIdentifier(identifier + "-scroll")
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
                     if drag.translation.height > abs(drag.translation.width) { pauseFollowing() }
@@ -354,11 +394,38 @@ private struct SnapshotOutputView: View {
                     if follows { reader.scrollTo("snapshot-end", anchor: .bottom) }
                 }
                 .onChange(of: follows) { _, enabled in
-                    if enabled { reader.scrollTo("snapshot-end", anchor: .bottom) }
+                    if viewportActive { viewport.pausedPosition = enabled ? nil : visible.pausedPosition }
+                    if enabled {
+                        restoreTarget = nil
+                        reader.scrollTo("snapshot-end", anchor: .bottom)
+                    }
+                }
+                .onChange(of: viewportActive, initial: true) { _, enabled in
+                    if enabled, !follows, let point = viewport.pausedPosition {
+                        restoring = true
+                        restoreTarget = RestoreTarget(offset: point)
+                    } else {
+                        restoreTarget = nil
+                        restoring = false
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(appearance.background)
+        }
+    }
+
+    @ViewBuilder private func positioned<Content: View>(_ scroll: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            scroll.onScrollGeometryChange(for: CGPoint.self) { geometry in
+                CGPoint(x: max(0, geometry.contentOffset.x + geometry.contentInsets.leading),
+                        y: max(0, geometry.contentOffset.y + geometry.contentInsets.top))
+            } action: { _, point in
+                visible.pausedPosition = point
+                if viewportActive && !follows && !restoring { viewport.pausedPosition = point }
+            }
+        } else {
+            scroll
         }
     }
 

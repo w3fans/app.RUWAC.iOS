@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v0.2.17i15 - 2026-12-04 - ios
+- Keep the same paused terminal output in view when switching between inline and fullscreen on iOS 18 and later.
+
 ## v0.2.17i14 - 2026-12-03 - ios
 - Review and build the exact Fedora 44 source release on a compatible x86-64 or ARM64 host when the signed bundle route is unavailable. Reuse the official non-root installer and keep running terminals open.
 

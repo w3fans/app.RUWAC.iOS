@@ -1299,6 +1299,70 @@ extension SSHDiscoveryNavigationTests {
     }
 
     @MainActor
+    func testPausedOutputKeepsItsViewportAcrossFullscreen() throws {
+        guard #available(iOS 18.0, *) else { throw XCTSkip("Viewport restoration uses the iOS 18 scroll API.") }
+        let fixture = try Fixture.read()
+        let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "fullscreen-scroll")
+        try tapWhenReady(app.buttons["Discover Sessions"])
+        try signIn(app, password: fixture.password)
+        try tapWhenReady(app.buttons["SSH fixture session"])
+        let pane = app.buttons["pane_" + String(repeating: "2", count: 32)]
+        try tapWhenReady(pane)
+
+        let inline = app.staticTexts["snapshot-output"]
+        XCTAssertTrue(waitForLabel(inline, containing: "Historical terminal line 90"))
+        let inlineScroll = app.scrollViews["snapshot-output-scroll"]
+        let full = app.staticTexts["fullscreen-snapshot-output"]
+        let fullScroll = app.scrollViews["fullscreen-snapshot-output-scroll"]
+        let fullBar = app.navigationBars.containing(.button, identifier: "Exit fullscreen").firstMatch
+
+        func fullscreenOffset() -> CGFloat {
+            guard fullBar.exists else { return .nan }
+            return max(fullScroll.frame.minY, fullBar.frame.maxY) - full.frame.minY
+        }
+
+        func offset(_ output: XCUIElement, _ scroll: XCUIElement) -> CGFloat {
+            scroll.frame.minY - output.frame.minY
+        }
+
+        func wait(_ message: String, for condition: @escaping () -> Bool) {
+            let prediction = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [prediction], timeout: 8), .completed, message)
+        }
+
+        func scrollBack(_ view: XCUIElement) {
+            let start = view.coordinate(withNormalizedOffset: .init(dx: 0.6, dy: 0.25))
+            let earlier = start.withOffset(.init(dx: 0, dy: 175))
+            start.press(forDuration: 0.12, thenDragTo: earlier, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+
+        wait("The initial output follows the latest capture") { offset(inline, inlineScroll) > 400 }
+        let original = offset(inline, inlineScroll)
+        scrollBack(inlineScroll)
+        wait("The inline gesture moved the visible output") { offset(inline, inlineScroll) < original - 120 }
+        // Move clear of the lower edge so the larger fullscreen viewport can reach the same point.
+        scrollBack(inlineScroll)
+        wait("The inline viewport moved away from its lower edge") { offset(inline, inlineScroll) < original - 240 }
+        let paused = offset(inline, inlineScroll)
+
+        try tapWhenReady(app.buttons["Fullscreen terminal"])
+        wait("Fullscreen restored the inline viewport") {
+            full.exists && abs(fullscreenOffset() - paused) < 18
+        }
+        let fullscreenEntry = fullscreenOffset()
+        print("Viewport inline pause \(paused), fullscreen entry \(fullscreenEntry)")
+        scrollBack(fullScroll)
+        wait("The fullscreen gesture moved farther back") { fullscreenOffset() < fullscreenEntry - 120 }
+        let fullscreenPaused = fullscreenOffset()
+
+        try tapWhenReady(app.buttons["Exit fullscreen"])
+        wait("Inline restored the updated fullscreen viewport") {
+            inline.exists && abs(offset(inline, inlineScroll) - fullscreenPaused) < 18
+        }
+        print("Viewport fullscreen pause \(fullscreenPaused), inline return \(offset(inline, inlineScroll))")
+    }
+
+    @MainActor
     func testManualRefreshUpdatesFullscreenWhileAutomaticRefreshIsPaused() throws {
         let fixture = try Fixture.read()
         let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "fullscreen-scroll")

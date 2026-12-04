@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 
+@MainActor
 @Observable
 final class SavedPaneMemory {
     var observedHost: SavedHost?
@@ -13,6 +14,7 @@ final class SavedPaneMemory {
     var reviewedImage: PaneImageReview?
     var colors = true
     var following = true
+    let viewport = TerminalViewport()
     var live = true
     var deliveryNotice: String?
     var unconfirmedWindow = false
@@ -359,7 +361,7 @@ private struct SavedTerminalPaneView: View {
     private func snapshotView(_ snapshot: PaneSnapshot) -> some View {
         let options = pickerOptions(in: snapshot)
         return SnapshotPresentation(title: terminal.title, snapshot: snapshot, isDemo: false, colors: $memory.colors,
-                             fullscreen: $fullscreen, following: $memory.following,
+                             fullscreen: $fullscreen, following: $memory.following, viewport: memory.viewport,
                              refresh: refresh, statusOverride: outputStatus, canFollow: true,
                              canRefreshFullscreen: transport != nil, openSessions: openSessionsAction,
                              disconnectSSH: disconnectAction, onDismissFullscreen: finishFullscreenNavigation,

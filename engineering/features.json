@@ -88,5 +88,10 @@
     "behavior": "Review an exact Fedora source build and require fresh approval before installing it for the SSH account",
     "test": "RUWACUITests/SSHDiscoveryNavigationTests.swift",
     "method": "testPerUserSourceBuildReviewsTheExactCommitAndRequiresApproval"
+  },
+  "IOS-NAV-006": {
+    "behavior": "Preserve the paused terminal viewport between inline and fullscreen on iOS 18 and later",
+    "test": "RUWACUITests/SSHDiscoveryNavigationTests.swift",
+    "method": "testPausedOutputKeepsItsViewportAcrossFullscreen"
   }
 }
