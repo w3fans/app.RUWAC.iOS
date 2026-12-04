@@ -62,14 +62,29 @@ accepts the specified device IP and uses synthetic panes.
 Open session **a** and select its running pane. Dictate a known test phrase and
 review the transcript. Switch to the other pane before approving and confirm
 the transcript stays with the original pane. Return, use **Add to Draft**, and
-confirm it appends without sending. In **Terminal options**, choose **Read
-recent output** and confirm the test output plays. Switch panes while playback is
-active and confirm it stops. On a device that supports the sustained on-device
-recognizer, repeat dictation for 60–90 seconds with natural pauses and check
-that both the first and last phrases appear. Repeat on the other device with a
-new fixture. Record the app build, device family, iOS version, permission behavior, and
-whether either pane received terminal input. With both checks complete, stop
-the local responder.
+confirm it appends without sending.
+
+In **Terminal options**, choose **Read output** (**Read recent output** on
+build 27). Confirm the fixture output plays, then switch panes while playback
+is active and confirm it stops. On a device that supports sustained on-device
+recognition, repeat dictation for 60–90 seconds with natural pauses and check
+that both the first and last phrases appear. Start another recording and put
+RUWAC in the background. Return and confirm the recording stopped.
+
+Verify the successful connection and absence of terminal input in the local
+fixture audit. The check returns `true` when the expected sign-in occurred and
+neither pane received an input request.
+
+```sh
+jq -es 'any(.[]; .event == "password" and .username == "picker-ui" and .accepted) and
+        all(.[]; .method != "pane.sendText" and .method != "pane.sendKey")' \
+  "$FIXTURE_PARENT/run/audit.jsonl"
+```
+
+Repeat with a new fixture on the other device. Record the build number, device
+family, iOS version, microphone permission behavior, transcript and playback
+results, and audit result. Share the result in TestFlight feedback. Stop the
+local responder when the check is complete.
 
 - [App Store Connect upload requirements](https://developer.apple.com/news/upcoming-requirements/)
 - [Apple distribution and TestFlight workflow](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
