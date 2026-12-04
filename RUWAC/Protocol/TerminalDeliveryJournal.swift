@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 /// Persists only an opaque pending marker. No draft or authentication data is stored.
@@ -6,7 +10,7 @@ import Foundation
 struct TerminalDeliveryJournal {
     private let directory: URL
 
-    init(catalog: URL = HostCatalog.applicationFile) {
+    init(catalog: URL) {
         directory = catalog.deletingLastPathComponent().appending(path: "Pending Terminal Delivery", directoryHint: .isDirectory)
     }
 

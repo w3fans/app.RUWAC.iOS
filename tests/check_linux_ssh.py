@@ -17,7 +17,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 APP_FILES = [ROOT / "RUWAC/TerminalOutput.swift", ROOT / "RUWAC/Hosts/SavedHost.swift",
              *sorted((ROOT / "RUWAC/Protocol").glob("*.swift"))]
-MODEL_SUITES = ["RuwacProtocolTests", "TerminalOutputTests"]
+MODEL_SUITES = ["RuwacProtocolTests", "TerminalOutputTests", "TerminalDeliveryJournalTests"]
 for model, suite in [
     ("PaneAudioFocus.swift", "PaneAudioFocusTests"),
     ("Hosts/PaneSpeechDraft.swift", "PaneDictationTests"),

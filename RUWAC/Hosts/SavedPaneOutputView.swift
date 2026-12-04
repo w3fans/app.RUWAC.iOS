@@ -92,7 +92,7 @@ private struct SavedTerminalPaneView: View {
     let selectTerminal: (SavedTerminalDestination) -> Void
     let returnToAgents: (() -> Void)?
     @Binding var fullscreenDestination: SavedTerminalDestination.ID?
-    private let deliveryJournal = TerminalDeliveryJournal()
+    private let deliveryJournal = TerminalDeliveryJournal(catalog: HostCatalog.applicationFile)
 
     @Environment(PaneTranscripts.self) private var paneTranscripts
     @Environment(\.connectionTabActive) private var tabActive
