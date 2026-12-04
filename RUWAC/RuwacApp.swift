@@ -331,9 +331,20 @@ final class TerminalViewport {
 
 private struct SnapshotOutputView: View {
     @AppStorage(TerminalAppearance.preferenceKey) private var appearance = TerminalAppearance.system
-    @State private var visible = TerminalViewport()
+    @State private var scrollGeometry = ScrollOrigins()
     @State private var restoreTarget: RestoreTarget?
     @State private var restoring = true
+
+    @MainActor
+    private final class ScrollOrigins {
+        var viewport: CGPoint?
+        var content: CGPoint?
+
+        var offset: CGPoint? {
+            guard let viewport, let content else { return nil }
+            return CGPoint(x: max(0, viewport.x - content.x), y: max(0, viewport.y - content.y))
+        }
+    }
 
     private struct RestoreTarget: Identifiable {
         let id = UUID()
@@ -356,7 +367,7 @@ private struct SnapshotOutputView: View {
             ContentUnavailableView("No Output", systemImage: "text.alignleft")
         } else {
             ScrollViewReader { reader in
-                positioned(ScrollView([.vertical, .horizontal]) {
+                ScrollView([.vertical, .horizontal]) {
                     VStack(alignment: .leading, spacing: 0) {
                         outputContent
                             .foregroundStyle(appearance.foreground)
@@ -364,6 +375,12 @@ private struct SnapshotOutputView: View {
                             .fixedSize(horizontal: true, vertical: false)
                             .padding()
                         Color.clear.frame(height: 1).id("snapshot-end")
+                    }
+                    .onGeometryChange(for: CGPoint.self) { geometry in
+                        geometry.frame(in: .global).origin
+                    } action: { origin in
+                        scrollGeometry.content = origin
+                        recordPausedPosition()
                     }
                     .overlay(alignment: .topLeading) {
                         if let target = restoreTarget {
@@ -385,7 +402,13 @@ private struct SnapshotOutputView: View {
                                 .accessibilityHidden(true)
                         }
                     }
-                })
+                }
+                .onGeometryChange(for: CGPoint.self) { geometry in
+                    geometry.frame(in: .global).origin
+                } action: { origin in
+                    scrollGeometry.viewport = origin
+                    recordPausedPosition()
+                }
                 .accessibilityIdentifier(identifier + "-scroll")
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
                     if drag.translation.height > abs(drag.translation.width) { pauseFollowing() }
@@ -394,7 +417,7 @@ private struct SnapshotOutputView: View {
                     if follows { reader.scrollTo("snapshot-end", anchor: .bottom) }
                 }
                 .onChange(of: follows) { _, enabled in
-                    if viewportActive { viewport.pausedPosition = enabled ? nil : visible.pausedPosition }
+                    if viewportActive { viewport.pausedPosition = enabled ? nil : scrollGeometry.offset }
                     if enabled {
                         restoreTarget = nil
                         reader.scrollTo("snapshot-end", anchor: .bottom)
@@ -415,18 +438,9 @@ private struct SnapshotOutputView: View {
         }
     }
 
-    @ViewBuilder private func positioned<Content: View>(_ scroll: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            scroll.onScrollGeometryChange(for: CGPoint.self) { geometry in
-                CGPoint(x: max(0, geometry.contentOffset.x + geometry.contentInsets.leading),
-                        y: max(0, geometry.contentOffset.y + geometry.contentInsets.top))
-            } action: { _, point in
-                visible.pausedPosition = point
-                if viewportActive && !follows && !restoring { viewport.pausedPosition = point }
-            }
-        } else {
-            scroll
-        }
+    private func recordPausedPosition() {
+        guard viewportActive, !follows, !restoring else { return }
+        viewport.pausedPosition = scrollGeometry.offset
     }
 
     private var rendered: AttributedString {

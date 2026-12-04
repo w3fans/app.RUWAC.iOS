@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the paused terminal viewport when switching between inline and fullscreen on iOS 17 and later.
+
 ## v0.2.17i15 - 2026-12-04 - ios
 - Keep the same paused terminal output in view when switching between inline and fullscreen on iOS 18 and later.
 
