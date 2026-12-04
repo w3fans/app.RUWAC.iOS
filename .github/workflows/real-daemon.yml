@@ -25,8 +25,10 @@ jobs:
         include:
           - ruwac: "0.4.96"
             package_sha256: 4298aa45c422f10c6e9fdd7594a9b5e4bb62c24470a4a375e9a4c2fa633aeb3f
-          - ruwac: "0.6.3"
-            package_sha256: 82036b25be1f47144d89bf957c87d109f4e333766def632522871dbd9004f52b
+            current: false
+          - ruwac: "0.6.11"
+            package_sha256: 42c6e4e2de46a694f48438a9deb1a5e8bfc671418336b427e0be95e9e4037633
+            current: true
     container:
       image: swift:6.2.3-noble@sha256:6dd90eb2359663a2cde8f03e9951f488b23134b3b8fce20e9dcb6cada75dd803
     defaults:
@@ -42,7 +44,7 @@ jobs:
           apt-get update -qq
           apt-get install -y --no-install-recommends ca-certificates curl python3-venv
       - name: Install the image fixture compiler
-        if: matrix.ruwac == '0.6.3'
+        if: matrix.current
         run: apt-get install -y --no-install-recommends gcc libc6-dev
       - name: Fetch and verify the Linux engine fixture
         env:
@@ -59,14 +61,14 @@ jobs:
       - name: Verify daemon paste and Enter delivery
         run: python3 tests/check_real_paste.py "$RUNNER_TEMP/ruwac-fixture/usr/bin/ruwac"
       - name: Verify live output and unsubmitted image drafts
-        if: matrix.ruwac == '0.6.3'
+        if: matrix.current
         run: |
           set -euo pipefail
           daemon="$RUNNER_TEMP/ruwac-fixture/usr/bin/ruwac"
           python3 -B tests/check_live_pane_events.py "$daemon"
           python3 -B tests/check_image_draft.py "$daemon" --live-events
       - name: Verify reviewed pane and thread routes
-        if: matrix.ruwac == '0.6.3'
+        if: matrix.current
         run: |
           set -euo pipefail
           daemon="$RUNNER_TEMP/ruwac-fixture/usr/bin/ruwac"

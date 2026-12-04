@@ -2,7 +2,7 @@
 
 ## References inspected
 
-The mobile intake verified Android **0.2.17, build 25 stable** and Linux **0.6.3**. The remote package operation was qualified on disposable Fedora 44. Linux remote voice has a separate [iOS transport assessment](REMOTE-VOICE.md).
+The mobile intake verified Android **0.2.17, build 25 stable** and Linux **0.6.11**. The Debian v0.6.11 review matched the published package digest. Prior remote package operations were qualified on disposable Fedora 44 and Ubuntu 24.04. Linux remote voice has a separate [iOS transport assessment](REMOTE-VOICE.md).
 
 The mobile workspace intake verified Android **0.2.15, build 23** and Linux **0.4.99**.
 
