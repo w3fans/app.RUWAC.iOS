@@ -48,6 +48,25 @@ class FixtureConnectionTests(unittest.TestCase):
                 server.terminate()
                 server.wait(timeout=5)
 
+    def test_physical_fixture_rejects_non_private_addresses_and_live_daemon(self):
+        fixture = Path(__file__).with_name("ssh_discovery_fixture.py")
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / "run"
+            cases = [
+                (["0.0.0.0", "192.168.5.2"], "distinct private IPv4 addresses"),
+                (["192.168.5.1", "127.0.0.1"], "distinct private IPv4 addresses"),
+                (["192.168.5.1", "192.168.5.1"], "distinct private IPv4 addresses"),
+                (["192.168.5.1", "192.168.5.2", "--live-pty", "/fixture/ruwac", "/fixture/socket"],
+                 "cannot be combined with --live-pty"),
+            ]
+            for arguments, expected in cases:
+                with self.subTest(arguments=arguments):
+                    result = subprocess.run([sys.executable, fixture, state, "--physical-device", *arguments],
+                                            timeout=10, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(expected, result.stderr)
+                    self.assertFalse(state.exists())
+
     def session_name(self, transport):
         request = dict(id=str(uuid.uuid4()), version=0, method="session.list", params={})
         with transport.open_session(timeout=5) as channel:
