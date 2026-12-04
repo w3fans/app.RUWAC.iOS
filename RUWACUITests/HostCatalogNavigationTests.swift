@@ -48,6 +48,15 @@ final class HostCatalogNavigationTests: XCTestCase {
         XCTAssertTrue(diagnostics.label.contains("Microphone permission"))
         XCTAssertTrue(diagnostics.label.contains("Recent system reports"))
 
+        let confirmations = app.buttons["support-terminal-key-confirmations"]
+        XCTAssertTrue(confirmations.waitForExistence(timeout: 12))
+        confirmations.tap()
+        let settings = app.navigationBars["Terminal Key Confirmations"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.switches["Confirm Enter"].exists)
+        settings.buttons["Done"].tap()
+        XCTAssertTrue(diagnostics.waitForExistence(timeout: 12))
+
         let feedback = app.buttons["Report a Problem"]
         XCTAssertTrue(feedback.waitForExistence(timeout: 12))
         feedback.tap()

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Review a Fedora source build when the current release has no testing bundle and the host has the required build tools.
+- Open Terminal Key Confirmations from About and Support before connecting to a host.
 - Require an explicitly resolved or saved daemon socket before terminal input. Keep output available if the socket cannot be resolved.
 - Keep a restarted dictation session independent of callbacks from earlier attempts.
 - Preserve terminal conceal and colors in colon-delimited SGR sequences.

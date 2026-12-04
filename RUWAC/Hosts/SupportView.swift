@@ -80,6 +80,12 @@ struct SupportView: View {
                     }
                     .accessibilityIdentifier("support-terminal-palette")
                 }
+                Section("Terminal Input") {
+                    NavigationLink("Terminal Key Confirmations") {
+                        TerminalKeyPreferences()
+                    }
+                    .accessibilityIdentifier("support-terminal-key-confirmations")
+                }
                 Section("Diagnostics") {
                     NavigationLink("Report a Problem") {
                         FeedbackView(diagnostics: diagnostics)
