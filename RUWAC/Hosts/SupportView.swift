@@ -86,6 +86,16 @@ struct SupportView: View {
                     }
                     .accessibilityIdentifier("support-terminal-key-confirmations")
                 }
+                if let group = Bundle.main.object(forInfoDictionaryKey: "RUWACVPNKeychainGroup") as? String {
+                    Section {
+                        NavigationLink("VPN Software Licenses") { VPNLicensesView() }
+                        NavigationLink {
+                            ReviewedVPNSetupView(keychainGroup: group, providerBundle: "com.pzb.ruwac.ios.vpn")
+                        } label: {
+                            Label("VPN", systemImage: "lock.shield")
+                        }
+                    }
+                }
                 Section("Diagnostics") {
                     NavigationLink("Report a Problem") {
                         FeedbackView(diagnostics: diagnostics)

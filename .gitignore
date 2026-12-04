@@ -31,3 +31,10 @@ RUWAC.xcodeproj/
 *.jks
 *.key
 local.properties
+
+/VPNBuild/
+/DerivedData-iPhoneOS/
+/RUWACVPNApp.entitlements
+/RUWACVPNAppInfo.plist
+/RUWACVPNTunnel.entitlements
+/RUWACVPNTunnelInfo.plist

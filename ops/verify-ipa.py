@@ -17,6 +17,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_ID = "com.pzb.ruwac.ios"
+TUNNEL_TARGET = "RUWACVPNTunnel"
+TUNNEL_BUNDLE = f"PlugIns/{TUNNEL_TARGET}.appex"
+TUNNEL_ID = f"{BUNDLE_ID}.vpn"
+VPN_KEYCHAIN_SUFFIX = f"{BUNDLE_ID}.vpn-profile"
+VPN_CAPABILITY = "com.apple.developer.networking.networkextension"
+PACKET_TUNNEL = "packet-tunnel-provider"
 RELEASE_REPOSITORY = "https://github.com/w3fans/app.RUWAC.iOS.git"
 APP = "Payload/RUWAC.app"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
@@ -55,14 +61,16 @@ def source_projection(tag, expected_commit, previous_build):
     require(commit == expected_commit, "The approved tag does not point to the supplied commit.")
     project = git("show", f"{commit}:project.yml").decode()
 
-    def setting(name, pattern):
-        values = re.findall(rf"(?m)^        {name}: ['\"]?({pattern})['\"]?[ \t]*$", project)
+    def setting(name, pattern, indentation=r" {8}"):
+        values = re.findall(rf"(?m)^{indentation}{name}: ['\"]?({pattern})['\"]?[ \t]*$", project)
         require(len(values) == 1, f"The tagged project must define one {name}.")
         return values[0]
 
     bundle = setting("PRODUCT_BUNDLE_IDENTIFIER", re.escape(BUNDLE_ID))
-    version = setting("MARKETING_VERSION", VERSION)
-    build = setting("CURRENT_PROJECT_VERSION", r"[1-9][0-9]*")
+    version = setting("MARKETING_VERSION", VERSION, r"(?: {4}| {8})")
+    build = setting("CURRENT_PROJECT_VERSION", r"[1-9][0-9]*", r"(?: {4}| {8})")
+    vpn_bundle_id = (setting("PRODUCT_BUNDLE_IDENTIFIER", re.escape(TUNNEL_ID))
+                     if re.search(rf"(?m)^  {TUNNEL_TARGET}:[ \t]*$", project) else None)
     require(version == match[1], "The tag core disagrees with the Apple marketing version.")
     require(int(build) > previous_build, "The tagged build must exceed the previous App Store Connect build.")
     deployment = re.findall(r"(?m)^  deploymentTarget:[ \t]*\n    iOS: ['\"]?([0-9]+(?:\.[0-9]+){1,2})['\"]?[ \t]*$", project)
@@ -74,6 +82,7 @@ def source_projection(tag, expected_commit, previous_build):
         "source_tree": git("rev-parse", f"{commit}^{{tree}}").decode().strip(),
         "swift_package_lock_sha256": hashlib.sha256(lock).hexdigest(),
         "bundle_id": bundle,
+        **({"vpn_bundle_id": vpn_bundle_id} if vpn_bundle_id else {}),
         "marketing_version": version,
         "build_number": build,
         "minimum_ios": deployment[0],
@@ -125,6 +134,38 @@ def verify_entry_names(archive):
     require(top_apps == {APP}, "Expected exactly Payload/RUWAC.app.")
 
 
+def inspect_packet_tunnel(archive, source, app):
+    path = f"{APP}/{TUNNEL_BUNDLE}"
+    expected = source.get("vpn_bundle_id")
+    present = any(name.casefold().rstrip("/") == path.casefold()
+                  or name.casefold().startswith(path.casefold() + "/") for name in archive.namelist())
+    require(present == bool(expected), "The IPA packet tunnel presence disagrees with source.")
+    if not present:
+        return {}
+    info = archive.getinfo(f"{path}/Info.plist")
+    require(0 < info.file_size <= 1024**2, "The packet tunnel Info.plist exceeds the inspection limit.")
+    tunnel = plistlib.loads(archive.read(info))
+    require(isinstance(tunnel, dict) and tunnel.get("CFBundleIdentifier") == expected
+            and tunnel.get("CFBundleExecutable") == TUNNEL_TARGET and tunnel.get("CFBundlePackageType") == "XPC!",
+            "The packet tunnel bundle identity disagrees with source.")
+    for key in ("CFBundleVersion", "CFBundleShortVersionString", "MinimumOSVersion", "DTSDKName"):
+        require(tunnel.get(key) == app[key], f"The packet tunnel {key} disagrees with the app.")
+    require(tunnel.get("CFBundleSupportedPlatforms") == ["iPhoneOS"], "The packet tunnel is not a device build.")
+    extension = tunnel.get("NSExtension")
+    require(isinstance(extension, dict)
+            and extension.get("NSExtensionPointIdentifier") == "com.apple.networkextension.packet-tunnel"
+            and extension.get("NSExtensionPrincipalClass") == f"{TUNNEL_TARGET}.PacketTunnelProvider",
+            "The packet tunnel extension point or provider class is invalid.")
+    group = app.get("RUWACVPNKeychainGroup")
+    require(isinstance(group, str) and group == tunnel.get("RUWACVPNKeychainGroup")
+            and re.fullmatch(rf"[A-Z0-9]{{10}}\.{re.escape(VPN_KEYCHAIN_SUFFIX)}", group),
+            "The app and packet tunnel must declare the same VPN Keychain group.")
+    require(archive.getinfo(f"{path}/{TUNNEL_TARGET}").file_size > 0, "The packet tunnel executable is empty.")
+    require(archive.getinfo(f"{path}/embedded.mobileprovision").file_size > 0,
+            "The packet tunnel has no embedded profile.")
+    return {"vpn_keychain_group": group}
+
+
 def inspect_metadata(ipa, source, minimum_sdk):
     with zipfile.ZipFile(ipa) as archive:
         verify_entry_names(archive)
@@ -150,10 +191,12 @@ def inspect_metadata(ipa, source, minimum_sdk):
         require(re.fullmatch(r"[0-9]{4,5}", xcode) and int(xcode) >= minimum_sdk * 100, "The Xcode version is below the requested minimum.")
         require(all(isinstance(metadata.get(key), str) and metadata[key].strip() for key in source["usage_descriptions"]),
                 "The IPA is missing required permission text.")
-        return {key: metadata[key] for key in ("UIDeviceFamily", "DTSDKName", "DTXcode")}
+        result = {key: metadata[key] for key in ("UIDeviceFamily", "DTSDKName", "DTXcode")}
+        result.update(inspect_packet_tunnel(archive, source, metadata))
+        return result
 
 
-def verify_profile(profile, entitlements, leaf_certificate, expected_team, now):
+def verify_profile(profile, entitlements, leaf_certificate, expected_team, now, bundle_id=BUNDLE_ID):
     require(isinstance(profile, dict) and isinstance(entitlements, dict), "Invalid signing metadata.")
     allowed = profile.get("Entitlements")
     require(isinstance(allowed, dict), "The profile does not contain an entitlement allowlist.")
@@ -171,7 +214,7 @@ def verify_profile(profile, entitlements, leaf_certificate, expected_team, now):
     application = entitlements.get("application-identifier")
     prefixes = profile.get("ApplicationIdentifierPrefix", [])
     require(isinstance(prefixes, list) and application == allowed.get("application-identifier")
-            and application in [f"{prefix}.{BUNDLE_ID}" for prefix in prefixes], "The profile and app do not match the explicit application identifier.")
+            and application in [f"{prefix}.{bundle_id}" for prefix in prefixes], "The profile and app do not match the explicit application identifier.")
     require(not allowed.get("get-task-allow") and not entitlements.get("get-task-allow"),
             "The profile or app permits debugger attachment.")
     certificates = profile.get("DeveloperCertificates")
@@ -203,24 +246,61 @@ def verify_device_executable(executable, minimum_ios, sdk_name):
     return {"architecture_slices": slices, "executable_build_versions": builds}
 
 
-def verify_apple_signing(ipa, expected_team, minimum_ios, sdk_name):
+def verify_signed_bundle(bundle, certificate, expected_team, now, bundle_id):
+    _, signing = command("/usr/bin/codesign", "--display", "--verbose=4", str(bundle))
+    require(re.search(rb"(?m)^Authority=(?:Apple Distribution|iPhone Distribution):", signing),
+            f"{bundle_id} has no Apple distribution identity.")
+    command("/usr/bin/codesign", "--display", f"--extract-certificates={certificate}", str(bundle))
+    entitlements = plistlib.loads(command(
+        "/usr/bin/codesign", "--display", "--entitlements", "-", "--xml", str(bundle))[0])
+    profile = plistlib.loads(command("/usr/bin/security", "cms", "-D", "-i", str(bundle / "embedded.mobileprovision"))[0])
+    expiration = verify_profile(profile, entitlements, Path(f"{certificate}0").read_bytes(),
+                                expected_team, now, bundle_id)
+    return expiration, entitlements, profile["Entitlements"]
+
+
+def verify_vpn_entitlements(app, app_profile, tunnel, tunnel_profile, group):
+    app_id = app["application-identifier"]
+    prefix = app_id.removesuffix("." + BUNDLE_ID)
+    require(group == f"{prefix}.{VPN_KEYCHAIN_SUFFIX}"
+            and tunnel["application-identifier"] == f"{prefix}.{TUNNEL_ID}",
+            "The app and packet tunnel do not share the expected signing prefix.")
+    require(app.get("keychain-access-groups") == [app_id, group]
+            and tunnel.get("keychain-access-groups") == [group],
+            "VPN Keychain access must preserve app credentials and limit the tunnel to the shared VPN group.")
+    for signed, allowed in ((app, app_profile), (tunnel, tunnel_profile)):
+        allowed_capabilities = allowed.get(VPN_CAPABILITY)
+        require(signed.get(VPN_CAPABILITY) == [PACKET_TUNNEL]
+                and isinstance(allowed_capabilities, list) and PACKET_TUNNEL in allowed_capabilities,
+                "The app and tunnel signatures and profiles must authorize the packet tunnel entitlement.")
+        groups = allowed.get("keychain-access-groups")
+        require(isinstance(groups, list) and all(
+            item in groups or f"{prefix}.*" in groups for item in signed["keychain-access-groups"]),
+            "A provisioning profile does not authorize the signed VPN Keychain groups.")
+
+
+def verify_apple_signing(ipa, expected_team, minimum_ios, sdk_name, vpn_group=None):
     require(sys.platform == "darwin", "Signed IPA verification requires macOS and Xcode.")
     with tempfile.TemporaryDirectory(prefix=".verify-ipa-", dir=ipa.parent) as work:
         temporary = Path(work)
         command("/usr/bin/ditto", "-x", "-k", str(ipa), str(temporary))
         app = temporary / APP
-        executable = app / "RUWAC"
-        builds = verify_device_executable(executable, minimum_ios, sdk_name)
+        now = datetime.now(timezone.utc)
+        builds = verify_device_executable(app / "RUWAC", minimum_ios, sdk_name)
         command("/usr/bin/codesign", "--verify", "--deep", "--strict", "--test-requirement", "=anchor apple generic", str(app))
-        _, signing = command("/usr/bin/codesign", "--display", "--verbose=4", str(app))
-        require(re.search(rb"(?m)^Authority=(?:Apple Distribution|iPhone Distribution):", signing),
-                "The app has no Apple distribution identity.")
-        cert = temporary / "certificate"
-        command("/usr/bin/codesign", "--display", f"--extract-certificates={cert}", str(app))
-        entitlements = plistlib.loads(command("/usr/bin/codesign", "--display", "--entitlements", "-", "--xml", str(app))[0])
-        profile = plistlib.loads(command("/usr/bin/security", "cms", "-D", "-i", str(app / "embedded.mobileprovision"))[0])
-        expiration = verify_profile(profile, entitlements, Path(f"{cert}0").read_bytes(), expected_team, datetime.now(timezone.utc))
-        return {**builds, "profile_expiration": expiration, "signature": "verified"}
+        expiration, app_signed, app_allowed = verify_signed_bundle(
+            app, temporary / "certificate", expected_team, now, BUNDLE_ID)
+        result = {**builds, "profile_expiration": expiration, "signature": "verified"}
+        if vpn_group:
+            tunnel = app / TUNNEL_BUNDLE
+            command("/usr/bin/codesign", "--verify", "--strict", "--test-requirement",
+                    "=anchor apple generic", str(tunnel))
+            tunnel_builds = verify_device_executable(tunnel / TUNNEL_TARGET, minimum_ios, sdk_name)
+            tunnel_expiration, tunnel_signed, tunnel_allowed = verify_signed_bundle(
+                tunnel, temporary / "tunnel-certificate", expected_team, now, TUNNEL_ID)
+            verify_vpn_entitlements(app_signed, app_allowed, tunnel_signed, tunnel_allowed, vpn_group)
+            result["vpn_extension_signing"] = {**tunnel_builds, "profile_expiration": tunnel_expiration}
+        return result
 
 
 def sha256(path):
@@ -260,7 +340,7 @@ def main():
         digest = sha256(ipa)
         metadata = inspect_metadata(ipa, source, args.minimum_sdk)
         signing = {"signature": "not checked"} if args.metadata_only else verify_apple_signing(
-            ipa, args.team_id, source["minimum_ios"], metadata["DTSDKName"])
+            ipa, args.team_id, source["minimum_ios"], metadata["DTSDKName"], metadata.get("vpn_keychain_group"))
         require(digest == sha256(ipa), "The IPA changed during verification.")
         print(json.dumps({
             "schema": 1, "ipa_sha256": digest, "ipa_bytes": ipa.stat().st_size,
