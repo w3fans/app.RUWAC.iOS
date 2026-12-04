@@ -27,12 +27,17 @@ struct TerminalOutput {
         var strike = false
 
         mutating func apply(_ parameters: String) {
-            let codes = parameters.split(separator: ";", omittingEmptySubsequences: false)
-                .map { $0.isEmpty ? 0 : Int($0) }
+            let fields = parameters.split(separator: ";", omittingEmptySubsequences: false)
+            let codes = fields.map { $0.isEmpty ? 0 : Int($0) }
             var index = 0
             while index < codes.count {
+                let field = fields[index]
                 let code = codes[index] ?? -1
                 index += 1
+                if field.contains(":") {
+                    applyColonColor(field)
+                    continue
+                }
                 switch code {
                 case 0: self = Style()
                 case 1: bold = true
@@ -81,6 +86,25 @@ struct TerminalOutput {
                 default: break
                 }
             }
+        }
+
+        private mutating func applyColonColor(_ field: Substring) {
+            let parts = field.split(separator: ":", omittingEmptySubsequences: false)
+            guard let command = Int(parts[0]), command == 38 || command == 48 else { return }
+            let color: UInt32
+            switch (parts[1], parts.count) {
+            case ("5", 3):
+                guard let index = UInt8(parts[2]) else { return }
+                color = Self.palette(Int(index))
+            case ("2", 6):
+                // The optional color-space identifier precedes the three RGB channels.
+                guard let red = UInt8(parts[3]), let green = UInt8(parts[4]),
+                      let blue = UInt8(parts[5]) else { return }
+                color = Self.rgb(red, green, blue)
+            default:
+                return
+            }
+            if command == 38 { foreground = color } else { background = color }
         }
 
         // RUWAC's vivid base palette, followed by the xterm cube and grayscale ramp.
@@ -187,7 +211,7 @@ struct TerminalOutput {
                     return count == 0 ? "0" : String(scalars[start..<end])
                 }
                 guard (0x20...0x3f).contains(byte) else { return "" }
-                sgrParameters = sgrParameters && ((0x30...0x39).contains(byte) || byte == 0x3b)
+                sgrParameters = sgrParameters && (0x30...0x3b).contains(byte)
                 count += 1
                 scalars.formIndex(after: &cursor)
             }
