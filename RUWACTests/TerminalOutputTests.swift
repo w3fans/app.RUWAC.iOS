@@ -25,11 +25,16 @@ struct TerminalOutputTests {
         #expect(choices.map(\.highlighted) == [true, false])
     }
 
-    @Test func readAloudUsesOnlyRecentVisibleSnapshotText() {
+    @Test func readAloudChunksTheFullVisibleSnapshotWithoutBreakingGraphemes() {
         let output = TerminalOutput(" A\u{1b}[8msecret\u{1b}[28mB\u{1b}]0;title\u{7}\n", format: .ansi)
         #expect(output.speechExcerpt == "AB")
-        let recent = String(repeating: "界", count: 3999) + "👩‍💻"
-        #expect(TerminalOutput("old" + recent + "\n", format: .ansi).speechExcerpt == recent)
+        let excerpt = "Start " + String(repeating: "界", count: 3_499) + "👩‍💻 End"
+        let snapshot = TerminalOutput(excerpt + "\n", format: .ansi).speechExcerpt
+        let chunks = TerminalOutput.speechChunks(snapshot)
+        #expect(chunks.joined() == excerpt)
+        #expect(chunks.first == "Start ")
+        #expect(chunks[1].last == "👩‍💻")
+        #expect(chunks.allSatisfy { $0.count <= 3_500 })
         #expect(TerminalOutput(" \n", format: .plain).speechExcerpt.isEmpty)
     }
 

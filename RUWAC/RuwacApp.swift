@@ -141,6 +141,10 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     var disconnectSSH: (() -> Void)? = nil
     var onDismissFullscreen: () -> Void = {}
     var readingPaused = false
+    var readingConnection: ObjectIdentifier?
+    var readingTarget: TerminalJob?
+    var needsReadingVerification = false
+    var verifyReading: (@MainActor () async throws -> Void)?
     var pickerOptions: [TerminalPickerChoice] = []
     var pickerEnabled = false
     var choosePickerOption: (TerminalPickerChoice) -> Void = { _ in }
@@ -166,6 +170,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
             Label(status, systemImage: "terminal")
                 .font(.subheadline)
                 .padding()
+            if let issue = reader.issue { Text(issue).font(.footnote).padding(.horizontal) }
             Divider()
             SnapshotOutputView(output: output, colors: colors, identifier: "snapshot-output", follows: followsLatest,
                                viewport: viewport, viewportActive: tabActive && !fullscreen,
@@ -182,7 +187,10 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                 clearFullscreenOptions()
             }
         }
-        .onChange(of: snapshot.pane) { _, _ in reader.stop() }
+        .onChange(of: snapshot.pane) { _, _ in invalidateReading() }
+        .onChange(of: snapshot.ended) { _, _ in invalidateReading() }
+        .onChange(of: readingConnection) { _, _ in invalidateReading() }
+        .onChange(of: readingTarget) { _, _ in invalidateReading() }
         .onChange(of: readingPaused) { _, paused in
             if paused { reader.stop() }
         }
@@ -229,6 +237,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                             VStack {
                                 Text(verbatim: title).font(.headline).lineLimit(1)
                                 Text(status).font(.caption).lineLimit(1)
+                                if let issue = reader.issue { Text(issue).font(.caption) }
                             }
                         }
                         ToolbarItem(placement: .cancellationAction) {
@@ -293,6 +302,11 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
         showingFullscreenOptions = false
     }
 
+    private func invalidateReading() {
+        reader.stop()
+        clearFullscreenOptions()
+    }
+
     private var followsLatest: Bool { canFollow && following && !snapshot.ended }
     private func pauseFollowing() {
         if followsLatest { following = false }
@@ -304,12 +318,12 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
             Button("Stop reading", systemImage: "stop.fill") { perform { reader.stop() } }
         } else {
             let excerpt = output.speechExcerpt
-            Button("Read recent output", systemImage: "speaker.wave.2") {
+            Button("Read output", systemImage: "speaker.wave.2") {
                 perform {
-                    if tabActive && scenePhase == .active { reader.read(excerpt) }
+                    if canReadOutput { reader.read(excerpt, verifying: verifyReading) }
                 }
             }
-            .disabled(excerpt.isEmpty || !tabActive || scenePhase != .active)
+            .disabled(excerpt.isEmpty || !canReadOutput)
         }
         if let disconnectSSH {
             Button("Disconnect SSH", systemImage: "link.badge.minus") { perform(disconnectSSH) }
@@ -320,6 +334,10 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
         if canFollow && !snapshot.ended {
             Button(following ? "Pause following output" : "Follow output") { perform { following.toggle() } }
         }
+    }
+
+    private var canReadOutput: Bool {
+        tabActive && scenePhase == .active && !readingPaused && (!needsReadingVerification || verifyReading != nil)
     }
 }
 

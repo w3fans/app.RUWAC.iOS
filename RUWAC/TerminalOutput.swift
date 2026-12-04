@@ -140,7 +140,25 @@ struct TerminalOutput {
                 text.append(contentsOf: run.text)
             }
         }
-        return String(visible.trimmingCharacters(in: .whitespacesAndNewlines).suffix(4_000))
+        return visible.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func speechChunks(_ text: String) -> [String] {
+        var remainder = text[...]
+        var chunks: [String] = []
+        while !remainder.isEmpty {
+            let limit = remainder.index(remainder.startIndex, offsetBy: 3_500, limitedBy: remainder.endIndex)
+                ?? remainder.endIndex
+            let boundary: String.Index
+            if limit != remainder.endIndex, let space = remainder[..<limit].lastIndex(where: \.isWhitespace) {
+                boundary = remainder.index(after: space)
+            } else {
+                boundary = limit
+            }
+            chunks.append(String(remainder[..<boundary]))
+            remainder = remainder[boundary...]
+        }
+        return chunks
     }
 
     init(_ raw: String, format: CaptureFormat?) {
