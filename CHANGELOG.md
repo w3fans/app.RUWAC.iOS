@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check available Fedora CLI and desktop package updates over the saved pinned SSH connection without requesting installation.
+
 ## v0.2.17i17 - 2026-12-06 - ios
 - Focus the secure SSH password field when the sign-in sheet opens on iPhone and iPad.
 - Read the full visible terminal snapshot and stop live playback if the verified foreground process changes.

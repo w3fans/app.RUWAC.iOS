@@ -108,6 +108,9 @@ def check_fedora():
             "The reviewed version must match the installed RPM")
 
     def maintain_with_running_engine():
+        require(status.get("fedora_can_check_updates") is True, "The current Fedora package must support read-only inspection")
+        require(result("inspect-fedora", platform="fedora") == {"packages": {}} and not status_file.exists(),
+                "Checking an up-to-date Fedora installation must leave its update status unchanged")
         wrong_version = "0.6.1-1.fc44"
         rejected = request("maintain", dict(installed=wrong_version), platform="fedora")
         require("review" in rejected.get("issue", "").lower() and not status_file.exists(),

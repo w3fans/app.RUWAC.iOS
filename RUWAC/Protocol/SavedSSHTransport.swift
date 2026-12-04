@@ -270,6 +270,10 @@ final class SavedSSHTransport: RuwacTransport {
         try await exchangePackages(.inspect, timeout: .seconds(45))
     }
 
+    func checkFedoraUpdates() async throws -> FedoraPackageUpdates {
+        try await exchangePackages(.inspectFedora, timeout: .seconds(110))
+    }
+
     func inspectPerUserPackages() async throws -> RemotePackageStatus {
         try await exchangePackages(.inspectUser, timeout: .seconds(90))
     }

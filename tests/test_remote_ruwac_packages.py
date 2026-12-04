@@ -99,6 +99,35 @@ class FedoraUpdaterTests(unittest.TestCase):
                 PACKAGES.run_reviewed_fedora_update(PACKAGES.FEDORA_BINARY, review)
             invoke.assert_called_once()
 
+    def test_read_only_update_check_reports_cli_and_desktop_candidates(self):
+        review = {'installed': '0.6.13-1.fc44'}
+        requested = b'ruwac 0.6.14-1.fc44\nruwac-desktop 1:0.6.14-1.fc44\n'
+        with patch.object(PACKAGES, 'inspect_fedora_updater', return_value=review), \
+                patch.object(PACKAGES, 'package_run', return_value=subprocess.CompletedProcess([], 0, requested)) as command:
+            self.assertEqual(PACKAGES.check_fedora_updates(PACKAGES.FEDORA_BINARY), {
+                'packages': {'ruwac': '0.6.14-1.fc44', 'ruwac-desktop': '1:0.6.14-1.fc44'},
+            })
+            command.assert_called_once_with([PACKAGES.FEDORA_UPDATER, '--check'], 32,
+                                            env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'})
+            command.return_value = subprocess.CompletedProcess([], 0, b'')
+            self.assertEqual(PACKAGES.check_fedora_updates(PACKAGES.FEDORA_BINARY), {'packages': {}})
+
+    def test_update_check_refuses_an_old_updater_and_invalid_candidates(self):
+        with patch.object(PACKAGES, 'inspect_fedora_updater', return_value={'installed': '0.6.5-1.fc44'}) as inspect, \
+                patch.object(PACKAGES, 'package_run') as command:
+            with self.assertRaisesRegex(RuntimeError, '0.6.6 or newer'):
+                PACKAGES.check_fedora_updates(PACKAGES.FEDORA_BINARY)
+            command.assert_not_called()
+            inspect.return_value = {'installed': '0.6.6-1.fc44'}
+            for output in (b'ruwac 0.6.7\nruwac 0.6.8\n', b'another-package 1.0\n', b'ruwac not-a-version\n'):
+                with self.subTest(output=output):
+                    command.return_value = subprocess.CompletedProcess([], 0, output)
+                    with self.assertRaisesRegex(RuntimeError, 'invalid package list'):
+                        PACKAGES.check_fedora_updates(PACKAGES.FEDORA_BINARY)
+            command.return_value = subprocess.CompletedProcess([], 1, b'')
+            with self.assertRaisesRegex(RuntimeError, 'Could not check'):
+                PACKAGES.check_fedora_updates(PACKAGES.FEDORA_BINARY)
+
     def test_exact_manual_command_uses_fixed_environment_and_checks_version(self):
         review = {'installed': '0.6.2-1.fc44'}
         with patch.object(PACKAGES, 'inspect_fedora_updater', return_value=review), \

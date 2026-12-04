@@ -119,7 +119,7 @@ PACKAGE_COMMAND = (b"exec python3 -c '" + PACKAGE_HELPER.read_bytes().replace(b"
 
 
 DASHBOARD_USERS = {"dashboard-live", "dashboard-tabs", "dashboard-replaced", "dashboard-reconnect"}
-PACKAGE_USERS = {"package-fixture", "debian-package-fixture", "fedora-updater-fixture", "user-package-fixture", "user-source-fixture"}
+PACKAGE_USERS = {"package-fixture", "debian-package-fixture", "fedora-updater-fixture", "fedora-check-fixture", "user-package-fixture", "user-source-fixture"}
 INTERACTIVE.update(DASHBOARD_USERS)
 
 
@@ -603,6 +603,13 @@ def serve_channel(channel, fixture, audit):
                         assert operation == "install" and set(package) == {"id", "operation", "debian"}
                         assert package["debian"] == approved
                         result = {"status": "Installed verified RUWAC Debian package 0.6.1-1 (fixture).", "changed": True}
+                elif fixture.username == "fedora-check-fixture":
+                    assert set(package) == {"id", "operation"} and operation in {"inspect", "inspect-fedora"}
+                    if operation == "inspect":
+                        result = {"supported": True, "installed": True, "managed": True,
+                                  "fedora": {"installed": "0.6.13-1.fc44"}, "fedora_can_check_updates": True}
+                    else:
+                        result = {"packages": {"ruwac": "0.6.14-1.fc44", "ruwac-desktop": "1:0.6.14-1.fc44"}}
                 elif fixture.username == "fedora-updater-fixture":
                     approved = {"installed": "0.6.2-1.fc44"}
                     if operation == "inspect":

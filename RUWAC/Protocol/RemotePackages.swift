@@ -6,6 +6,7 @@ struct RemotePackageStatus: Decodable, Sendable {
     let managed: Bool
     let debian: DebianPackageRelease?
     let fedora: FedoraPackageReview?
+    let fedoraCanCheckUpdates: Bool?
     let user: UserPackageReview?
     let perUserAvailable: Bool?
     let reason: String?
@@ -13,6 +14,7 @@ struct RemotePackageStatus: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case supported, installed, managed, debian, fedora, user, reason
         case perUserAvailable = "per_user_available"
+        case fedoraCanCheckUpdates = "fedora_can_check_updates"
     }
 }
 
@@ -49,6 +51,10 @@ struct FedoraPackageReview: Codable, Sendable {
     let installed: String
 }
 
+struct FedoraPackageUpdates: Decodable, Sendable {
+    let packages: [String: String]
+}
+
 struct DebianPackageRelease: Codable, Sendable {
     let tag: String
     let commit: String
@@ -63,6 +69,7 @@ struct RemotePackageReceipt: Decodable, Sendable {
 enum PackageReviewOperation: String, Sendable {
     case inspect, install, maintain
     case inspectUser = "inspect-user"
+    case inspectFedora = "inspect-fedora"
 }
 
 struct PackageReview: Identifiable {
