@@ -69,6 +69,11 @@
     "test": "RUWACUITests/SSHDiscoveryNavigationTests.swift",
     "method": "testFailedPaneReadCanRetryAndKeepTheOriginalDraftWithoutAnotherLogin"
   },
+  "IOS-OUTPUT-004": {
+    "behavior": "Stop reading terminal output if the verified foreground process changes",
+    "test": "RUWACUITests/SSHDiscoveryNavigationTests.swift",
+    "method": "testReadOutputStopsWhenForegroundChanges"
+  },
   "IOS-OUTPUT-003": {
     "behavior": "Preserve the selected terminal palette across app launches and presentation changes",
     "test": "RUWACUITests/HostNavigationTests.swift",
