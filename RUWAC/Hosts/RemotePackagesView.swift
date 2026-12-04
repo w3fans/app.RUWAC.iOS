@@ -10,9 +10,12 @@ struct RemotePackagesView: View {
         let connection: SavedSSHTransport
     }
 
-    private struct UserCheck: Identifiable {
+    private struct ReleaseCheck: Identifiable {
+        enum Kind { case fedora, perUser }
+
         let id = UUID()
         let connection: SavedSSHTransport
+        let kind: Kind
     }
 
     private struct Pending: Identifiable {
@@ -27,7 +30,8 @@ struct RemotePackagesView: View {
     @State private var reviewed: Pending?
     @State private var confirming = false
     @State private var active: Pending?
-    @State private var userCheck: UserCheck?
+    @State private var releaseCheck: ReleaseCheck?
+    @State private var fedoraUpdates: FedoraPackageUpdates?
     @State private var receipt: RemotePackageReceipt?
     @State private var issue: String?
     @State private var recheckRequired = false
@@ -63,6 +67,23 @@ struct RemotePackagesView: View {
                         } else if let updater = checked.status.fedora {
                             LabeledContent("Installed Fedora RPM", value: updater.installed)
                             Text("Managed by the RUWAC package updater")
+                            if checked.status.fedoraCanCheckUpdates == true {
+                                Button("Check for Fedora Updates") {
+                                    issue = nil
+                                    fedoraUpdates = nil
+                                    releaseCheck = ReleaseCheck(connection: checked.connection, kind: .fedora)
+                                }
+                                .disabled(active != nil || releaseCheck != nil || recheckRequired)
+                                if let updates = fedoraUpdates {
+                                    if updates.packages.isEmpty { Text("RUWAC packages are current.") }
+                                    if let cli = updates.packages["ruwac"] {
+                                        LabeledContent("Available CLI update", value: cli)
+                                    }
+                                    if let desktop = updates.packages["ruwac-desktop"] {
+                                        LabeledContent("Available desktop update", value: desktop)
+                                    }
+                                }
+                            }
                         } else {
                             Text(checked.status.managed ? "Managed by Fedora packages" :
                                     (checked.status.installed ? "RUWAC is installed" : "RUWAC is missing"))
@@ -74,7 +95,7 @@ struct RemotePackagesView: View {
                             reviewed = Pending(review: review, connection: checked.connection)
                             confirming = true
                         }
-                        .disabled(active != nil || userCheck != nil || recheckRequired)
+                        .disabled(active != nil || releaseCheck != nil || recheckRequired)
                     } else if checked.status.perUserAvailable == true && checked.status.installed {
                         Text("Per-user RUWAC installation")
                     } else if let reason = checked.status.reason {
@@ -85,17 +106,23 @@ struct RemotePackagesView: View {
                     if checked.status.perUserAvailable == true {
                         Button(checked.status.installed ? "Check Per-User Update" : "Check Per-User Install") {
                             issue = nil
-                            userCheck = UserCheck(connection: checked.connection)
+                            releaseCheck = ReleaseCheck(connection: checked.connection, kind: .perUser)
                         }
-                        .disabled(active != nil || userCheck != nil || recheckRequired)
+                        .disabled(active != nil || releaseCheck != nil || recheckRequired)
                     }
                     Button("Check Again") {
                         recheckRequired = false
+                        fedoraUpdates = nil
                         refresh()
                     }
-                    .disabled(active != nil || userCheck != nil)
+                    .disabled(active != nil || releaseCheck != nil)
                 }
-                if userCheck != nil { ProgressView("Checking the Per-User Release…") }
+                if let releaseCheck {
+                    switch releaseCheck.kind {
+                    case .fedora: ProgressView("Checking Fedora Updates…")
+                    case .perUser: ProgressView("Checking the Per-User Release…")
+                    }
+                }
                 if let active {
                     if active.review.user?.buildsFromSource == true {
                         ProgressView("Building Reviewed RUWAC Source on the Host…")
@@ -114,6 +141,7 @@ struct RemotePackagesView: View {
                 reviewed = nil
                 issue = nil
                 receipt = nil
+                fedoraUpdates = nil
                 active = pending
             }
             Button("Cancel", role: .cancel) { reviewed = nil }
@@ -133,12 +161,18 @@ struct RemotePackagesView: View {
                 Text("On \(host.login), RUWAC uses the shared zvegelj/apps COPR and this account’s passwordless sudo policy. It keeps existing terminals running.")
             }
         }
-        .task(id: userCheck?.id) {
-            guard let check = userCheck else { return }
-            defer { if userCheck?.id == check.id { userCheck = nil } }
+        .task(id: releaseCheck?.id) {
+            guard let check = releaseCheck else { return }
+            defer { if releaseCheck?.id == check.id { releaseCheck = nil } }
             do {
+                if check.kind == .fedora {
+                    let updates = try await check.connection.checkFedoraUpdates()
+                    guard !Task.isCancelled, releaseCheck?.id == check.id, scenePhase == .active else { return }
+                    fedoraUpdates = updates
+                    return
+                }
                 let status = try await check.connection.inspectPerUserPackages()
-                guard !Task.isCancelled, userCheck?.id == check.id, scenePhase == .active else { return }
+                guard !Task.isCancelled, releaseCheck?.id == check.id, scenePhase == .active else { return }
                 guard let release = status.user, status.supported,
                       release.buildsFromSource == (release.digest == nil) else { throw RemotePackageError.unconfirmed }
                 let operation: PackageReviewOperation = status.installed ? .maintain : .install
@@ -146,7 +180,7 @@ struct RemotePackagesView: View {
                                    connection: check.connection)
                 confirming = true
             } catch {
-                if !Task.isCancelled, userCheck?.id == check.id { issue = error.localizedDescription }
+                if !Task.isCancelled, releaseCheck?.id == check.id { issue = error.localizedDescription }
             }
         }
         .task(id: active?.id) {
@@ -167,7 +201,7 @@ struct RemotePackagesView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                userCheck = nil
+                releaseCheck = nil
                 confirming = false
                 reviewed = nil
             }

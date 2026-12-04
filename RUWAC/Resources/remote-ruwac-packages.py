@@ -29,6 +29,7 @@ STRICT_COPR=['--repo='+COPR_REPO,'--setopt='+COPR_REPO+'.skip_if_unavailable=0']
 FEDORA_REPOS={'fedora','updates','rawhide'}
 FEDORA_BINARY = '/usr/bin/ruwac'
 FEDORA_UPDATER = '/usr/libexec/ruwac/package-update'
+FEDORA_UPDATE_VERSION = re.compile(r'[0-9][0-9A-Za-z._+~^:-]{0,127}')
 FEDORA_RPM = re.compile(r'(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})-[0-9A-Za-z._+~]{1,80}')
 
 
@@ -65,6 +66,30 @@ def inspect_fedora_updater(existing):
     if COPR_REPO not in enabled or LEGACY_COPR_REPO in enabled:
         return None
     return {'installed': version}
+
+
+def supports_fedora_update_check(review):
+    release = FEDORA_RPM.fullmatch(review['installed'])
+    return release is not None and tuple(map(int, release.groups())) >= (0, 6, 6)
+
+
+def check_fedora_updates(existing):
+    review = inspect_fedora_updater(existing)
+    if review is None or not supports_fedora_update_check(review):
+        raise RuntimeError('Checking Fedora updates requires the verified RUWAC 0.6.6 or newer package updater.')
+    result = package_run([FEDORA_UPDATER, '--check'], 32, env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'})
+    if result.returncode:
+        raise RuntimeError('Could not check the shared Fedora COPR for updates.')
+    if len(result.stdout) > 512:
+        raise RuntimeError('The Fedora updater returned an invalid package list.')
+    packages = {}
+    for line in result.stdout.decode('ascii').splitlines():
+        package, _, version = line.partition(' ')
+        if (package not in {'ruwac', 'ruwac-desktop'} or package in packages
+                or not FEDORA_UPDATE_VERSION.fullmatch(version)):
+            raise RuntimeError('The Fedora updater returned an invalid package list.')
+        packages[package] = version
+    return {'packages': packages}
 
 
 def run_reviewed_fedora_update(existing, review):
@@ -714,6 +739,8 @@ def per_user_operation(operation, approved, current, prefix):
 def package_operation(operation, reviewed=None, fedora=None, user=None):
     current = default_binary()
     prefix = Path.home() / '.local'
+    if operation == 'inspect-fedora':
+        return check_fedora_updates(current)
     if operation == 'inspect-user' or user is not None:
         return per_user_operation(operation, user, current, prefix)
     if current == str(prefix / 'bin/ruwac') and user_package_deliveries(current, prefix):
@@ -744,6 +771,7 @@ def package_operation(operation, reviewed=None, fedora=None, user=None):
             update = inspect_fedora_updater(current)
             if update is not None:
                 status['fedora'] = update
+                status['fedora_can_check_updates'] = supports_fedora_update_check(update)
         return status
     if not fedora_copr_supported():
         raise RuntimeError("The shared Fedora COPR does not support this machine.")
@@ -765,7 +793,7 @@ def main():
     if not isinstance(request, dict) or set(request) not in ({"id", "operation"}, {"id", "operation", "debian"}, {"id", "operation", "fedora"}, {"id", "operation", "user"}) or str(UUID(request["id"])) != request["id"]:
         raise ValueError("Invalid package request")
     operation = request["operation"]
-    if operation not in {"inspect", "inspect-user", "install", "maintain"}:
+    if operation not in {"inspect", "inspect-fedora", "inspect-user", "install", "maintain"}:
         raise ValueError("Invalid package operation")
     reviewed = request.get("debian")
     if "debian" in request:

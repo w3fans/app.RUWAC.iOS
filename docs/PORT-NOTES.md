@@ -56,7 +56,7 @@ Add `--live-input` to exercise a reviewed paste and a separately approved Enter 
 
 ## Reviewed Fedora updates
 
-On a host with RUWAC 0.6.2 or newer installed from the shared Fedora COPR, Package Maintenance can review the installed RPM and use Linux's installed updater. The client verifies RPM ownership and the update route again after confirmation and uses a non-interactive administrator policy with a fixed environment. The Linux updater handles its package lock, deferred offline updates and package-only changes while keeping running engines intact. Hosts using the previous repository still use the migration path. [Linux release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.2)
+On a host with RUWAC 0.6.2 or newer installed from the shared Fedora COPR, Package Maintenance can review the installed RPM and use Linux's installed updater. The client verifies RPM ownership and the update route again after confirmation and uses a non-interactive administrator policy with a fixed environment. The Linux updater handles its package lock, deferred offline updates and package-only changes while keeping running engines intact. On RUWAC 0.6.6 or newer, Check for Fedora Updates lists the available CLI and desktop versions before any maintenance approval. Hosts using the previous repository still use the migration path. [Linux release](https://github.com/w3fans/RUWAC/releases/tag/v0.6.2)
 
 ## Reviewed Fedora per-user bundle
 

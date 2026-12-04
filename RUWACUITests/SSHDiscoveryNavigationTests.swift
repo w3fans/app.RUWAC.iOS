@@ -517,6 +517,21 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testFedoraUpdateCheckShowsBothCandidatesWithoutRequestingMaintenance() throws {
+        let fixture = try Fixture.read()
+        let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "fedora-check-fixture",
+                                    executable: "ruwac")
+        try tapWhenReady(app.buttons["host-ruwac-packages"])
+        try signIn(app, password: fixture.password)
+        try tapWhenReady(app.buttons["Check for Fedora Updates"])
+        let cli = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "0.6.14-1.fc44"))
+        XCTAssertTrue(cli.firstMatch.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1:0.6.14-1.fc44")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["Review Package Maintenance"].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    @MainActor
     func testFedoraMaintenanceReviewsTheInstalledRPMBeforeRunningItsUpdater() throws {
         let fixture = try Fixture.read()
         let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "fedora-updater-fixture",
