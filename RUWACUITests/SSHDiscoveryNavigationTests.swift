@@ -993,9 +993,21 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         app.launch()
         try tapWhenReady(app.buttons["Import JSON"])
         let review = app.navigationBars["Review Host Import"]
-        try tapWhenReady(review.buttons["Import Hosts"])
-        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: review)
-        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 12), .completed)
+        let confirm = review.buttons["Import Hosts"]
+        func importDismissed(timeout: TimeInterval) -> Bool {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: review)
+            return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+        }
+
+        try tapWhenReady(confirm)
+        if !importDismissed(timeout: 3) {
+            // A synthesized tap can leave the toolbar confirmation open.
+            // Only retry the local fixture action while the original review is still actionable.
+            if review.exists, confirm.exists, confirm.isHittable, confirm.isEnabled, !app.alerts.firstMatch.exists {
+                try tapWhenReady(confirm)
+            }
+            XCTAssertTrue(importDismissed(timeout: 12), "The fixture host import review should close after confirmation.")
+        }
         try tapWhenReady(app.buttons["saved-host-ssh-fixture"])
         return app
     }
