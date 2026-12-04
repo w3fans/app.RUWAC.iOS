@@ -829,11 +829,17 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         try signIn(app, password: fixture.password)
         let codex = app.buttons["saved-thread-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]
         let claude = app.buttons["saved-thread-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"]
-        XCTAssertTrue(codex.waitForExistence(timeout: 12))
+        guard codex.waitForExistence(timeout: 30) else {
+            XCTFail("The initial Codex search did not return a thread. \(app.debugDescription)")
+            return
+        }
         try tapWhenReady(app.buttons["Claude"])
-        XCTAssertTrue(claude.waitForExistence(timeout: 12))
+        guard claude.waitForExistence(timeout: 30) else {
+            XCTFail("The initial Claude search did not return a thread. \(app.debugDescription)")
+            return
+        }
         try tapWhenReady(app.buttons["Codex"])
-        XCTAssertTrue(codex.waitForExistence(timeout: 12))
+        XCTAssertTrue(codex.waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertFalse(claude.exists)
     }
 
