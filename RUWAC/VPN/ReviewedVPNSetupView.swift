@@ -7,7 +7,7 @@ struct ReviewedVPNSetupView: View {
     @State private var choosingSetup = false
     @State private var reviewed: Candidate?
     @State private var operation: Operation?
-    @State private var wifi = ""
+    @State private var wifiNames = [WiFiName()]
     @State private var localProbe = ""
     @State private var issue: String?
 
@@ -27,10 +27,19 @@ struct ReviewedVPNSetupView: View {
         let profile: ReviewedVPNProfile
     }
 
+    private struct WiFiName: Identifiable {
+        let id = UUID()
+        var value = ""
+    }
+
+    private var homeNetworkNames: [String] {
+        wifiNames.map(\.value).filter { !$0.isEmpty }
+    }
+
     var body: some View {
         Form {
             Section("VPN Privacy") {
-                Text("RUWAC saves your VPN configuration and certificate on this device. While connected, iOS routes selected network traffic to the VPN server in your profile. Automatic mode checks the Wi-Fi name and home HTTPS address you specify.")
+                Text("RUWAC saves your VPN configuration and certificate on this device. While connected, iOS routes selected network traffic to the VPN server in your profile. Automatic mode checks the Wi-Fi names and home HTTPS address you specify.")
                 Text("RUWAC does not log VPN traffic, send it to a RUWAC service, or use it for advertising or tracking. Your VPN server is operated separately.")
             }
             Section("RUWAC VPN") {
@@ -50,20 +59,42 @@ struct ReviewedVPNSetupView: View {
             }
             if controller.configured {
                 Section {
-                    TextField("Wi-Fi name", text: $wifi)
+                    ForEach($wifiNames) { $network in
+                        HStack {
+                            TextField("Wi-Fi name", text: $network.value)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            if !controller.automatic, wifiNames.count > 1 {
+                                let networkID = network.id
+                                Button("Remove Wi-Fi name", systemImage: "minus.circle", role: .destructive) {
+                                    wifiNames.removeAll { $0.id == networkID }
+                                }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                        .disabled(controller.automatic || controller.busy)
+                    }
+                    if !controller.automatic {
+                        Button("Add Wi-Fi Name", systemImage: "plus") {
+                            wifiNames.append(WiFiName())
+                        }
+                        .disabled(controller.busy || wifiNames.contains { $0.value.isEmpty })
+                    }
                     TextField("Home-only HTTPS address", text: $localProbe)
                         .textInputAutocapitalization(.never).keyboardType(.URL).autocorrectionDisabled()
+                        .disabled(controller.automatic || controller.busy)
                     if controller.automatic {
                         Button("Pause Automatic VPN") { perform { try await controller.setAutomatic(nil) } }
                             .disabled(controller.busy)
                     } else {
                         Button("Enable Automatic VPN") { operation = .automatic }
-                            .disabled(controller.busy || !controller.enabled || wifi.isEmpty || localProbe.isEmpty)
+                            .disabled(controller.busy || !controller.enabled || homeNetworkNames.isEmpty || localProbe.isEmpty)
                     }
                 } header: {
                     Text("Home Wi-Fi")
                 } footer: {
-                    Text("The network name and a successful home-only HTTPS check must both match to disconnect the tunnel at home.")
+                    Text("iOS disconnects the tunnel at home when a saved Wi-Fi name matches and the home-only HTTPS check succeeds.")
                     if !controller.enabled {
                         Text("Connect RUWAC manually before enabling automatic VPN.")
                     }
@@ -74,8 +105,8 @@ struct ReviewedVPNSetupView: View {
         .navigationTitle("VPN")
         .task {
             try? await controller.refresh()
-            if wifi.isEmpty, localProbe.isEmpty, let policy = controller.homePolicy {
-                wifi = policy.networkNames.first ?? ""
+            if homeNetworkNames.isEmpty, localProbe.isEmpty, let policy = controller.homePolicy {
+                wifiNames = policy.networkNames.map { WiFiName(value: $0) }
                 localProbe = policy.localProbe.absoluteString
             }
         }
@@ -117,7 +148,7 @@ struct ReviewedVPNSetupView: View {
                       case .connect: perform { try await controller.connect() }
                       case .automatic:
                           perform {
-                              let policy = try HomeVPNPolicy(networkNames: [wifi], localProbe: localProbe)
+                              let policy = try HomeVPNPolicy(networkNames: homeNetworkNames, localProbe: localProbe)
                               try await controller.setAutomatic(policy)
                           }
                       }
