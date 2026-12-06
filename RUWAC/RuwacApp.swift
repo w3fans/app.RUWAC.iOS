@@ -153,7 +153,10 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.connectionTabActive) private var tabActive
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var reader = PaneReadAloud()
+    @State private var showingInlineOptions = false
+    @State private var selectedInlineOption: (() -> Void)?
     @State private var openSessionsAfterFullscreen = false
     @State private var showingFullscreenOptions = false
     @State private var selectedFullscreenOption: (() -> Void)?
@@ -184,6 +187,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
         .onChange(of: tabActive) { _, active in
             if !active {
                 reader.stop()
+                clearInlineOptions()
                 clearFullscreenOptions()
             }
         }
@@ -197,6 +201,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 reader.stop()
+                clearInlineOptions()
                 clearFullscreenOptions()
             }
         }
@@ -209,12 +214,27 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                 } label: {
                     Label("Fullscreen terminal", systemImage: "arrow.up.left.and.arrow.down.right")
                 }
-                Menu {
-                    terminalOptions(output) { action in action() }
-                } label: {
-                    Label("Terminal options", systemImage: "ellipsis.circle")
+                Group {
+                    if horizontalSizeClass == .regular {
+                        Button("Terminal options", systemImage: "ellipsis.circle") {
+                            showingInlineOptions = true
+                        }
+                    } else {
+                        Menu {
+                            terminalOptions(output) { action in action() }
+                        } label: {
+                            Label("Terminal options", systemImage: "ellipsis.circle")
+                        }
+                    }
                 }
                 .accessibilityIdentifier("inline-terminal-options")
+            }
+        }
+        .sheet(isPresented: $showingInlineOptions, onDismiss: finishInlineOption) {
+            optionsSheet(cancel: clearInlineOptions) {
+                Section {
+                    terminalOptions(output, perform: selectInlineOption)
+                }
             }
         }
         .fullScreenCover(isPresented: $fullscreen, onDismiss: {
@@ -255,34 +275,56 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                         }
                     }
                     .sheet(isPresented: $showingFullscreenOptions, onDismiss: finishFullscreenOption) {
-                        NavigationStack {
-                            Form {
-                                Section {
-                                    if openSessions != nil {
-                                        Button("Sessions", systemImage: "rectangle.stack") {
-                                            selectFullscreenOption {
-                                                openSessionsAfterFullscreen = true
-                                                fullscreen = false
-                                            }
+                        optionsSheet(cancel: clearFullscreenOptions) {
+                            Section {
+                                if openSessions != nil {
+                                    Button("Sessions", systemImage: "rectangle.stack") {
+                                        selectFullscreenOption {
+                                            openSessionsAfterFullscreen = true
+                                            fullscreen = false
                                         }
                                     }
-                                    fullscreenActions(selectFullscreenOption)
                                 }
-                                Section {
-                                    terminalOptions(output, perform: selectFullscreenOption)
-                                }
+                                fullscreenActions(selectFullscreenOption)
                             }
-                            .navigationTitle("Terminal Options")
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar {
-                                ToolbarItem(placement: .cancellationAction) {
-                                    Button("Done", action: clearFullscreenOptions)
-                                }
+                            Section {
+                                terminalOptions(output, perform: selectFullscreenOption)
                             }
                         }
                     }
             }
         }
+    }
+
+    private func optionsSheet<Content: View>(cancel: @escaping () -> Void,
+                                             @ViewBuilder content: () -> Content) -> some View {
+        NavigationStack {
+            Form(content: content)
+                .navigationTitle("Terminal Options")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done", action: cancel)
+                    }
+                }
+        }
+    }
+
+    private func selectInlineOption(_ option: @escaping () -> Void) {
+        selectedInlineOption = option
+        showingInlineOptions = false
+    }
+
+    private func finishInlineOption() {
+        let option = selectedInlineOption
+        selectedInlineOption = nil
+        guard !fullscreen, tabActive, scenePhase == .active else { return }
+        option?()
+    }
+
+    private func clearInlineOptions() {
+        selectedInlineOption = nil
+        showingInlineOptions = false
     }
 
     private func selectFullscreenOption(_ option: @escaping () -> Void) {
@@ -304,6 +346,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
 
     private func invalidateReading() {
         reader.stop()
+        clearInlineOptions()
         clearFullscreenOptions()
     }
 

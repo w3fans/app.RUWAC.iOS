@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open terminal options in a sheet on regular-width layouts so Read Output can be selected reliably on iPad.
 - Resume verified Codex threads whose index omits source metadata by checking the first record of the indexed rollout.
 
 ## v0.2.17i18 - 2026-12-06 - ios
