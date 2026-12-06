@@ -1,19 +1,14 @@
-import NetworkExtension
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct ReviewedVPNSetupView: View {
-    @State private var controller: VPNSettingsController
+    let controller: VPNSettingsController
     @State private var choosingSetup = false
     @State private var reviewed: Candidate?
     @State private var operation: Operation?
     @State private var wifiNames = [WiFiName()]
     @State private var localProbe = ""
     @State private var issue: String?
-
-    init(keychainGroup: String, providerBundle: String) {
-        _controller = State(initialValue: VPNSettingsController(keychainGroup: keychainGroup, providerBundle: providerBundle))
-    }
 
     private enum Operation: String, Identifiable {
         case connect = "Connect VPN"
@@ -43,7 +38,7 @@ struct ReviewedVPNSetupView: View {
                 Text("RUWAC does not log VPN traffic, send it to a RUWAC service, or use it for advertising or tracking. Your VPN server is operated separately.")
             }
             Section("RUWAC VPN") {
-                LabeledContent("Status", value: status)
+                LabeledContent("Status", value: controller.statusText)
                     .accessibilityIdentifier("vpn-configuration-status")
                 Button("Import Private Setup", systemImage: "square.and.arrow.down") {
                     issue = nil
@@ -52,9 +47,9 @@ struct ReviewedVPNSetupView: View {
                 .disabled(controller.busy)
                 if controller.configured {
                     Button("Connect", systemImage: "lock.shield") { operation = .connect }
-                        .disabled(controller.busy || controller.status == .connected || controller.status == .connecting)
+                        .disabled(!controller.canConnect)
                     Button("Disconnect", systemImage: "lock.open") { perform { try await controller.disconnect() } }
-                        .disabled(controller.busy || (!controller.automatic && controller.status == .disconnected))
+                        .disabled(!controller.canDisconnect)
                 }
             }
             if controller.configured {
@@ -110,9 +105,6 @@ struct ReviewedVPNSetupView: View {
                 localProbe = policy.localProbe.absoluteString
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NEVPNStatusDidChange)) { _ in
-            Task { try? await controller.refresh() }
-        }
         .fileImporter(isPresented: $choosingSetup, allowedContentTypes: [.json]) { result in
             do { reviewed = try Self.review(result.get()) }
             catch let error as CocoaError where error.code == .userCancelled {}
@@ -156,19 +148,6 @@ struct ReviewedVPNSetupView: View {
         }
     }
 
-    private var status: String {
-        guard controller.configured else { return "No saved VPN profile" }
-        return switch controller.status {
-        case .invalid: "Unavailable"
-        case .disconnected: "Disconnected"
-        case .connecting: "Connecting"
-        case .connected: "Connected"
-        case .reasserting: "Reconnecting"
-        case .disconnecting: "Disconnecting"
-        @unknown default: "Unknown"
-        }
-    }
-
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
         issue = nil
         Task {
@@ -205,5 +184,68 @@ struct ReviewedVPNSetupView: View {
             throw PrivateVPNSetup.Validation.invalidFormat
         }
         return Candidate(destinations: setup.destinations, profile: ReviewedVPNProfile(server: host, profile: profile))
+    }
+}
+
+
+struct VPNHostRow: View {
+    let controller: VPNSettingsController
+    let openSettings: () -> Void
+    @State private var reviewConnection = false
+    @State private var issue = false
+
+    var body: some View {
+        Menu {
+            Button("VPN Settings", systemImage: "gearshape", action: openSettings)
+            if controller.configured {
+                Button("Connect VPN", systemImage: "lock.shield") { reviewConnection = true }
+                    .disabled(!controller.canConnect)
+                Button("Disconnect VPN", systemImage: "lock.open") {
+                    perform { try await controller.disconnect() }
+                }
+                .disabled(!controller.canDisconnect)
+            }
+        } label: {
+            LabeledContent {
+                Text(controller.automatic ? "\(controller.statusText) · Automatic" : controller.statusText)
+                    .foregroundStyle(.secondary)
+            } label: {
+                Label("VPN", systemImage: "lock.shield")
+            }
+        }
+        .accessibilityIdentifier("hosts-vpn")
+        .confirmationDialog("Connect RUWAC VPN?", isPresented: $reviewConnection, titleVisibility: .visible) {
+            Button("Connect RUWAC VPN") { perform { try await controller.connect() } }
+        } message: {
+            Text("iOS can replace the active VPN when RUWAC connects.")
+        }
+        .alert("Couldn’t Change VPN", isPresented: $issue) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Review the saved profile and VPN settings.")
+        }
+    }
+
+    private func perform(_ action: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do { try await action() }
+            catch { issue = true }
+        }
+    }
+}
+
+struct VPNSettingsSheet: View {
+    let controller: VPNSettingsController
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ReviewedVPNSetupView(controller: controller)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
     }
 }

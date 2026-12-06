@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Review a private VPN profile, connect through a native packet tunnel, and set automatic VPN behavior for multiple home Wi-Fi names.
+- Open VPN settings and see or change the connection status from Hosts.
 - Check available Fedora CLI and desktop package updates over pinned SSH without requesting installation. Managed hosts use the installed updater to check their configured repository.
 
 ## v0.2.17i17 - 2026-12-06 - ios

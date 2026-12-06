@@ -139,6 +139,22 @@ final class HostCatalogNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testHostsVPNOpensSettingsAndReturnsToHosts() {
+        let app = isolatedApp()
+        app.launch()
+        let vpn = app.buttons["hosts-vpn"]
+        XCTAssertTrue(vpn.waitForExistence(timeout: 12), app.debugDescription)
+        vpn.tap()
+        let settings = app.buttons["VPN Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12), app.debugDescription)
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["VPN"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Import Private Setup"].exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(vpn.waitForExistence(timeout: 12))
+    }
+
+    @MainActor
     func testVPNLicensesIncludeCoveredSourceAndBundledText() {
         let app = isolatedApp()
         app.launch()

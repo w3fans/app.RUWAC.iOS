@@ -18,6 +18,35 @@ final class VPNSettingsController {
     private(set) var automatic = false
     private(set) var enabled = false
     private(set) var homePolicy: HomeVPNPolicy?
+    private var refreshGeneration = 0
+
+    static func forApplication() -> VPNSettingsController? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "RUWACVPNKeychainGroup") as? String else {
+            return nil
+        }
+        return VPNSettingsController(keychainGroup: group, providerBundle: "com.pzb.ruwac.ios.vpn")
+    }
+
+    var statusText: String {
+        guard configured else { return "No saved VPN profile" }
+        return switch status {
+        case .invalid: "Unavailable"
+        case .disconnected: "Disconnected"
+        case .connecting: "Connecting"
+        case .connected: "Connected"
+        case .reasserting: "Reconnecting"
+        case .disconnecting: "Disconnecting"
+        @unknown default: "Unknown"
+        }
+    }
+
+    var canConnect: Bool {
+        configured && !busy && (status == .invalid || status == .disconnected)
+    }
+
+    var canDisconnect: Bool {
+        configured && !busy && (automatic || (status != .invalid && status != .disconnected))
+    }
 
     init(keychainGroup: String, providerBundle: String) {
         secrets = VPNProfileSecrets(accessGroup: keychainGroup)
@@ -26,7 +55,11 @@ final class VPNSettingsController {
 
     func refresh() async throws {
         guard !busy else { return }
-        observe(try await installed())
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        let manager = try await installed()
+        guard !busy && generation == refreshGeneration else { return }
+        observe(manager)
     }
 
     func install(_ reviewed: ReviewedVPNProfile) async throws {
@@ -99,6 +132,7 @@ final class VPNSettingsController {
 
     private func begin() throws {
         guard !busy else { throw Failure.operationInProgress }
+        refreshGeneration += 1
         busy = true
     }
 

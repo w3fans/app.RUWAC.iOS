@@ -48,6 +48,7 @@ struct SupportView: View {
     let savedHosts: Int
     let openTabs: Int
     let retainedConnections: Int
+    let vpn: VPNSettingsController?
     private let details = SupportSummary()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -86,11 +87,11 @@ struct SupportView: View {
                     }
                     .accessibilityIdentifier("support-terminal-key-confirmations")
                 }
-                if let group = Bundle.main.object(forInfoDictionaryKey: "RUWACVPNKeychainGroup") as? String {
+                if let vpn {
                     Section {
                         NavigationLink("VPN Software Licenses") { VPNLicensesView() }
                         NavigationLink {
-                            ReviewedVPNSetupView(keychainGroup: group, providerBundle: "com.pzb.ruwac.ios.vpn")
+                            ReviewedVPNSetupView(controller: vpn)
                         } label: {
                             Label("VPN", systemImage: "lock.shield")
                         }
