@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+## v0.2.17i18 - 2026-12-06 - ios
 - Check available Fedora CLI and desktop package updates over pinned SSH without requesting installation. Managed hosts use the installed updater to check their configured repository.
 
 ## v0.2.17i17 - 2026-12-06 - ios
