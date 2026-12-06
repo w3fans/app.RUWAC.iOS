@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Review a private VPN profile, connect through a native packet tunnel, and set automatic VPN behavior for multiple home Wi-Fi names.
+- Open VPN settings and see or change the connection status from Hosts.
 - Resume verified Codex threads whose index omits source metadata by checking the first record of the indexed rollout.
 
 ## v0.2.17i18 - 2026-12-06 - ios

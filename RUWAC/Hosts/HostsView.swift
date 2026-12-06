@@ -1,3 +1,4 @@
+import NetworkExtension
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -12,6 +13,7 @@ struct HostsView: View {
         case edit(SavedHost)
         case review(HostImportReview)
         case support
+        case vpn
 
         var id: String {
             switch self {
@@ -19,12 +21,15 @@ struct HostsView: View {
             case .edit(let host): "edit-\(host.id)"
             case .review(let review): review.id.uuidString
             case .support: "support"
+            case .vpn: "vpn"
             }
         }
     }
 
     @State private var paneTranscripts = PaneTranscripts()
     let catalog: HostCatalog
+    let vpn: VPNSettingsController?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selection: Selection?
     @State private var sidebarSelection: Selection?
     @State private var search = ""
@@ -62,6 +67,11 @@ struct HostsView: View {
                         }
                     }
                     if readingFile { ProgressView("Reading host JSON…") }
+                }
+                if search.isEmpty, let vpn {
+                    Section {
+                        VPNHostRow(controller: vpn) { sheet = .vpn }
+                    }
                 }
                 if search.isEmpty {
                     Section("Demo hosts") {
@@ -123,6 +133,12 @@ struct HostsView: View {
             }
             reconcileWorkspaces()
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active { try? await vpn?.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NEVPNStatusDidChange)) { _ in
+            Task { try? await vpn?.refresh() }
+        }
         .environment(paneTranscripts)
         .navigationSplitViewStyle(.balanced)
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json, .plainText, .data]) { result in
@@ -142,7 +158,10 @@ struct HostsView: View {
                 let connected = catalog.hosts.count { host in
                     workspaces[HostTabIdentity(host)]?.access.current(for: host) != nil
                 }
-                SupportView(savedHosts: catalog.hosts.count, openTabs: openHosts.ids.count, retainedConnections: connected)
+                SupportView(savedHosts: catalog.hosts.count, openTabs: openHosts.ids.count,
+                            retainedConnections: connected, vpn: vpn)
+            case .vpn:
+                if let vpn { VPNSettingsSheet(controller: vpn) }
             case .review(let review):
                 HostImportReviewView(plan: review.plan) { approved in
                     try catalog.commit(review, approveCorrections: approved)

@@ -48,6 +48,7 @@ struct SupportView: View {
     let savedHosts: Int
     let openTabs: Int
     let retainedConnections: Int
+    let vpn: VPNSettingsController?
     private let details = SupportSummary()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -85,6 +86,16 @@ struct SupportView: View {
                         TerminalKeyPreferences()
                     }
                     .accessibilityIdentifier("support-terminal-key-confirmations")
+                }
+                if let vpn {
+                    Section {
+                        NavigationLink("VPN Software Licenses") { VPNLicensesView() }
+                        NavigationLink {
+                            ReviewedVPNSetupView(controller: vpn)
+                        } label: {
+                            Label("VPN", systemImage: "lock.shield")
+                        }
+                    }
                 }
                 Section("Diagnostics") {
                     NavigationLink("Report a Problem") {

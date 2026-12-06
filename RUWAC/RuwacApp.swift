@@ -3,11 +3,12 @@ import SwiftUI
 @main
 struct RuwacApp: App {
     @State private var catalog = HostCatalog(file: HostCatalog.applicationFile)
+    @State private var vpn = VPNSettingsController.forApplication()
     @AppStorage(TerminalAppearance.preferenceKey) private var appearance = TerminalAppearance.system
 
     var body: some Scene {
         WindowGroup {
-            HostsView(catalog: catalog)
+            HostsView(catalog: catalog, vpn: vpn)
                 .task { SupportIncidents.shared.start() }
                 .tint(appearance.accent)
                 .preferredColorScheme(appearance.colorScheme)

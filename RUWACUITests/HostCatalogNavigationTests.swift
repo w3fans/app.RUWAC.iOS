@@ -81,29 +81,94 @@ final class HostCatalogNavigationTests: XCTestCase {
         let support = app.buttons["About and Support"]
         XCTAssertTrue(support.waitForExistence(timeout: 12))
         support.tap()
+        let confirmations = app.buttons["support-terminal-key-confirmations"]
+        let form = app.collectionViews.containing(.button, identifier: "support-terminal-key-confirmations").firstMatch
+        XCTAssertTrue(form.waitForExistence(timeout: 12))
         let diagnostics = app.staticTexts["support-diagnostics"]
-        XCTAssertTrue(diagnostics.waitForExistence(timeout: 12))
+        for _ in 0..<2 where !diagnostics.isHittable { form.swipeUp(velocity: .slow) }
+        guard diagnostics.waitForExistence(timeout: 12) else {
+            XCTFail("Could not find diagnostics in About and Support.")
+            return
+        }
         XCTAssertTrue(diagnostics.label.contains("RUWAC"))
         XCTAssertTrue(diagnostics.label.contains("Device family"))
         XCTAssertTrue(diagnostics.label.contains("SSH: pinned host verification"))
         XCTAssertTrue(diagnostics.label.contains("Microphone permission"))
         XCTAssertTrue(diagnostics.label.contains("Recent system reports"))
 
-        let confirmations = app.buttons["support-terminal-key-confirmations"]
-        XCTAssertTrue(confirmations.waitForExistence(timeout: 12))
+        for _ in 0..<2 where !confirmations.isHittable { form.swipeDown(velocity: .slow) }
+        XCTAssertTrue(confirmations.isHittable)
         confirmations.tap()
         let settings = app.navigationBars["Terminal Key Confirmations"]
         XCTAssertTrue(settings.waitForExistence(timeout: 12))
         XCTAssertTrue(app.switches["Confirm Enter"].exists)
         settings.buttons["Done"].tap()
-        XCTAssertTrue(diagnostics.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.navigationBars["About and Support"].waitForExistence(timeout: 12))
 
         let feedback = app.buttons["Report a Problem"]
-        XCTAssertTrue(feedback.waitForExistence(timeout: 12))
+        for _ in 0..<2 where !feedback.isHittable { form.swipeUp(velocity: .slow) }
+        XCTAssertTrue(feedback.isHittable)
         feedback.tap()
         let reviewed = app.switches["Include diagnostics"]
         XCTAssertTrue(reviewed.waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["Share Report"].isEnabled)
+    }
+
+    @MainActor
+    func testVPNSetupOpensAndCancelsNativeImport() {
+        let app = isolatedApp()
+        app.launch()
+        let support = app.buttons["About and Support"]
+        XCTAssertTrue(support.waitForExistence(timeout: 12))
+        support.tap()
+        let vpn = app.buttons["VPN"]
+        XCTAssertTrue(vpn.waitForExistence(timeout: 12), app.debugDescription)
+        vpn.tap()
+        XCTAssertTrue(app.staticTexts["VPN Privacy"].waitForExistence(timeout: 12))
+        let choose = app.buttons["Import Private Setup"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 12), app.debugDescription)
+        choose.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 12), app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 12))
+        let status = app.descendants(matching: .any).matching(identifier: "vpn-configuration-status").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Connect"].exists)
+        XCTAssertFalse(app.staticTexts["Couldn’t open a valid certificate-based private VPN setup."].exists)
+    }
+
+    @MainActor
+    func testHostsVPNOpensSettingsAndReturnsToHosts() {
+        let app = isolatedApp()
+        app.launch()
+        let vpn = app.buttons["hosts-vpn"]
+        XCTAssertTrue(vpn.waitForExistence(timeout: 12), app.debugDescription)
+        vpn.tap()
+        let settings = app.buttons["VPN Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 12), app.debugDescription)
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["VPN"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Import Private Setup"].exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(vpn.waitForExistence(timeout: 12))
+    }
+
+    @MainActor
+    func testVPNLicensesIncludeCoveredSourceAndBundledText() {
+        let app = isolatedApp()
+        app.launch()
+        let support = app.buttons["About and Support"]
+        XCTAssertTrue(support.waitForExistence(timeout: 12))
+        support.tap()
+        let licenses = app.buttons["VPN Software Licenses"]
+        XCTAssertTrue(licenses.waitForExistence(timeout: 8))
+        licenses.tap()
+        let openVPN = app.buttons["OpenVPN 3 Core 3.11.7"]
+        XCTAssertTrue(openVPN.waitForExistence(timeout: 8))
+        openVPN.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["vpn-covered-source"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Mozilla Public License")).firstMatch.exists)
     }
 
     @MainActor
