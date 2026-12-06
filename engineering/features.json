@@ -103,5 +103,10 @@
     "behavior": "Preserve the paused terminal viewport between inline and fullscreen on iOS 18 and later",
     "test": "RUWACUITests/SSHDiscoveryNavigationTests.swift",
     "method": "testPausedOutputKeepsItsViewportAcrossFullscreen"
+  },
+  "IOS-VPN-001": {
+    "behavior": "Disconnect automatically only for approved Wi-Fi names with a successful home HTTPS probe",
+    "test": "RUWACTests/HomeVPNPolicyTests.swift",
+    "method": "homeDisconnectionRequiresApprovedWiFiNameAndProbe"
   }
 }
