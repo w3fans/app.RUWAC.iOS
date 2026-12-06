@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+## v0.2.17i17 - 2026-12-06 - ios
 - Focus the secure SSH password field when the sign-in sheet opens on iPhone and iPad.
 - Read the full visible terminal snapshot and stop live playback if the verified foreground process changes.
 - Preserve the paused terminal viewport when switching between inline and fullscreen on iOS 17 and later.

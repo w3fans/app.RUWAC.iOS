@@ -34,7 +34,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.ios
         MARKETING_VERSION: 0.2.17
-        CURRENT_PROJECT_VERSION: '27'
+        CURRENT_PROJECT_VERSION: '28'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: RUWAC
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
