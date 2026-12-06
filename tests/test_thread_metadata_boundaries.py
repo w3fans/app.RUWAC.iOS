@@ -39,6 +39,50 @@ class ThreadMetadataBoundaries(unittest.TestCase):
             self.assertEqual([row["id"] for row in page["threads"]], [identity])
             self.assertTrue(page["threads"][0]["resumable"])
 
+    def test_codex_rollout_restores_resume_only_for_matching_interactive_metadata(self):
+        identity = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        with tempfile.TemporaryDirectory(dir=".") as scratch:
+            home = Path(scratch).resolve()
+            project = home / "Reviewed project"
+            project.mkdir()
+            sessions = home / "sessions"
+            sessions.mkdir()
+            rollout = sessions / ("rollout-2026-12-06T09-00-00-" + identity + ".jsonl")
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db, db:
+                db.execute("CREATE TABLE threads(id, title, cwd, updated_at, archived, rollout_path)")
+                db.execute("INSERT INTO threads VALUES(?,?,?,?,?,?)",
+                           (identity, "SQLite title", str(project), 1, 0, str(rollout)))
+            with patch.dict(helper.os.environ, CODEX_HOME=str(home)):
+                def write_source(source, folder=project):
+                    record = {"type": "session_meta", "payload": {
+                        "id": identity, "cwd": str(folder), "source": source}}
+                    rollout.write_text(json.dumps(record) + "\n")
+
+                write_source("cli")
+                item, = helper.listing({}, "codex")["threads"]
+                self.assertEqual(item["folder_identity"], helper.folder_identity(project))
+                self.assertTrue(item["resumable"])
+
+                for source in ({"subagent": {"other": "guardian"}}, {"subagent": "review"}):
+                    write_source(source)
+                    self.assertEqual(helper.listing({}, "codex")["threads"], [])
+                    item, = helper.listing({"include_internal": True}, "codex")["threads"]
+                    self.assertTrue(item["internal_review"])
+                    self.assertFalse(item["resumable"])
+                    with self.assertRaisesRegex(helper.Refusal, "INTERNAL"):
+                        helper.resume({"thread_id": identity}, "codex")
+
+                write_source("vscode", folder=home)
+                item, = helper.listing({}, "codex")["threads"]
+                self.assertFalse(item["resumable"])
+
+                write_source("cli")
+                outside_rollout = home / rollout.name
+                rollout.rename(outside_rollout)
+                rollout.symlink_to(outside_rollout)
+                item, = helper.listing({}, "codex")["threads"]
+                self.assertFalse(item["resumable"])
+
     def metadata(self, content):
         with tempfile.TemporaryDirectory(dir=".") as scratch:
             file = Path(scratch) / "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jsonl"

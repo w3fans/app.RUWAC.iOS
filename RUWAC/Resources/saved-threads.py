@@ -11,13 +11,16 @@ import subprocess
 import sys
 import time
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 
 
 PAGE_SIZE = 100
 MAX_OFFSET = 100_000
 CODEX_TITLE_BYTES = 16 * 1024 * 1024
+CODEX_META_BYTES = 65_536
+CODEX_META_FILES = 512
+CODEX_INTERACTIVE = ("cli", "vscode", "exec", "appServer", "mcp")
 REQUEST_LIMIT = 16_384
 REPLY_LIMIT = 1_048_576
 START = time.monotonic()
@@ -68,15 +71,57 @@ def objects(lines):
             yield item
 
 
-def is_review(source):
+def codex_source(source):
     try:
-        value = json.loads(source or "null")
+        return json.loads(source) if source else None
     except (ValueError, TypeError):
-        return False
-    if isinstance(value, dict):
-        subagent = value.get("subagent")
-        return isinstance(subagent, dict) and subagent.get("other") == "guardian"
-    return False
+        return source
+
+
+def classify_codex_source(source):
+    if isinstance(source, dict):
+        subagent = source.get("subagent")
+        review = (subagent == "review" or isinstance(subagent, dict) and subagent.get("other") == "guardian")
+        return review, False
+    return False, source in CODEX_INTERACTIVE
+
+
+def rollout_source(home, filename, identity, folder):
+    if not isinstance(filename, str) or not filename or len(filename) > 4096:
+        return None
+    path = Path(filename)
+    try:
+        relative = path.relative_to(home)
+        if (len(relative.parts) < 2 or relative.parts[0] not in ("sessions", "archived_sessions")
+                or ".." in relative.parts or not path.name.startswith("rollout-")
+                or not path.name.endswith("-" + identity + ".jsonl")):
+            return None
+        with ExitStack() as stack:
+            directory = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, directory)
+            for part in relative.parts[:-1]:
+                directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+                stack.callback(os.close, directory)
+            descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(descriptor, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                    return None
+                line = stream.readline(CODEX_META_BYTES + 1)
+        if len(line) > CODEX_META_BYTES or not line.endswith(b"\n"):
+            return None
+        event = json.loads(line)
+    except (OSError, ValueError, UnicodeError):
+        return None
+    if isinstance(event, dict) and event.get("type") == "session_meta":
+        metadata = event.get("payload")
+        if isinstance(metadata, dict) and metadata.get("id") == identity and metadata.get("cwd") == folder:
+            return metadata.get("source")
+    return None
+
+
+def matches_query(entry, query):
+    return any(query in entry[field].casefold() for field in ("title", "folder", "id"))
 
 
 def codex_titles(home):
@@ -105,8 +150,8 @@ def codex_titles(home):
     return names
 
 
-def codex_rows(identity=None):
-    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+def codex_rows(identity=None, query=""):
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().absolute()
     candidates = []
     for path in home.glob("state_*.sqlite"):
         match = re.fullmatch(r"state_(\d{1,12})\.sqlite", path.name)
@@ -124,10 +169,10 @@ def codex_rows(identity=None):
         columns = {entry[1] for entry in connection.execute("PRAGMA table_info(threads)")}
         if not {"id", "title", "cwd", "updated_at", "archived"}.issubset(columns):
             raise Refusal("CODEX_INDEX")
-        has_source = "source" in columns
-        source_col = "source" if has_source else "NULL"
+        source_col = "source" if "source" in columns else "NULL"
         name_col = "name" if "name" in columns else "NULL"
-        statement = f"SELECT id, title, cwd, updated_at, archived, {source_col}, {name_col} FROM threads"
+        rollout_col = "rollout_path" if "rollout_path" in columns else "NULL"
+        statement = f"SELECT id, title, cwd, updated_at, archived, {source_col}, {name_col}, {rollout_col} FROM threads"
         if identity is None:
             statement += " ORDER BY updated_at DESC, id LIMIT 100001"
             params = ()
@@ -136,19 +181,24 @@ def codex_rows(identity=None):
             statement += " WHERE id = ? LIMIT 2"
             params = (identity,)
             names = {}
-        for index, (tid, title, folder, updated, archived, source, name) in enumerate(connection.execute(statement, params)):
+        remaining_rollouts = CODEX_META_FILES
+        for index, (tid, title, folder, updated, archived, source, name, rollout) in enumerate(connection.execute(statement, params)):
             check_time()
             if index >= MAX_OFFSET:
                 raise Refusal("LIMIT")
-            if isinstance(tid, str) and THREAD_ID.fullmatch(tid):
-                valid_source = has_source and source is not None
-                if valid_source:
-                    try:
-                        valid_source = json.loads(source) is not None
-                    except (ValueError, TypeError):
-                        valid_source = source in ("cli", "vscode", "exec", "appServer")
-                yield row(tid, names.get(tid) or name or title, folder, updated, archived,
-                          is_review(source), valid_source)
+            if not isinstance(tid, str) or not THREAD_ID.fullmatch(tid):
+                continue
+            entry = row(tid, names.get(tid) or name or title, folder, updated, archived, trusted=False)
+            if query and not matches_query(entry, query):
+                continue
+            source = codex_source(source)
+            if source is None and rollout and remaining_rollouts:
+                remaining_rollouts -= 1
+                source = rollout_source(home, rollout, tid, folder)
+            internal, trusted = classify_codex_source(source)
+            entry["internal_review"] = internal
+            entry["resumable"] = trusted and entry["folder"] == folder and entry["folder"].startswith("/")
+            yield entry
 
 
 def claude_index(project):
@@ -273,9 +323,12 @@ def listing(options, provider):
     if type(include_internal) is not bool:
         raise Refusal("INVALID")
     query = query.casefold()
-    rows, warning = claude_rows() if provider == "claude" else (codex_rows(), None)
-    matched = (entry for entry in rows if (include_internal or not entry["internal_review"])
-               and any(query in entry[field].casefold() for field in ("title", "folder", "id")))
+    if provider == "claude":
+        rows, warning = claude_rows()
+        rows = (entry for entry in rows if matches_query(entry, query))
+    else:
+        rows, warning = codex_rows(query=query), None
+    matched = (entry for entry in rows if include_internal or not entry["internal_review"])
     result = []
     for index, entry in enumerate(matched):
         if index < offset:

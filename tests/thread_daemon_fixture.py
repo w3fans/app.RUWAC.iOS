@@ -43,16 +43,21 @@ class ThreadFixture:
     def seed(self):
         codex = self.home / ".codex"
         codex.mkdir()
+        archive = codex / "archived_sessions"
+        archive.mkdir()
+        rollout = archive / ("rollout-2026-12-06T09-00-00-" + CODEX_ID + ".jsonl")
+        rollout.write_text(json.dumps({"type": "session_meta", "payload": {
+            "id": CODEX_ID, "cwd": str(self.project), "source": "cli"}}) + "\n")
         with closing(sqlite3.connect(codex / "state_5.sqlite")) as db, db:
-            db.execute("CREATE TABLE threads(id TEXT, title TEXT, cwd TEXT, updated_at INTEGER, archived INTEGER, source TEXT)")
+            db.execute("CREATE TABLE threads(id TEXT, title TEXT, cwd TEXT, updated_at INTEGER, archived INTEGER, source TEXT, rollout_path TEXT)")
             sample = [
-                (CODEX_ID, "Original Codex label", str(self.project), 1_800_000_000, 1, '"cli"'),
+                (CODEX_ID, "Original Codex label", str(self.project), 1_800_000_000, 1, None, str(rollout)),
                 (REVIEW_ID, "Internal fixture review", str(self.project), 1_799_999_999, 0,
-                 '{"subagent":{"other":"guardian"}}'),
+                 '{"subagent":{"other":"guardian"}}', None),
             ]
             sample += [(str(uuid.UUID(int=1000 + n)), f"Page fixture {n}", str(self.project),
-                        1_799_990_000 - n, 0, '"cli"') for n in range(101)]
-            db.executemany("INSERT INTO threads VALUES(?, ?, ?, ?, ?, ?)", sample)
+                        1_799_990_000 - n, 0, '"cli"', None) for n in range(101)]
+            db.executemany("INSERT INTO threads VALUES(?, ?, ?, ?, ?, ?, ?)", sample)
         (codex / "session_index.jsonl").write_text(json.dumps({"id": CODEX_ID, "thread_name": "Codex fixture thread"}) + "\n")
         for index in ("one", "two"):
             directory = self.home / ".claude" / "projects" / index
