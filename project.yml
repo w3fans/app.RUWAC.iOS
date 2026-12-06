@@ -9,7 +9,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: 0.2.17
-    CURRENT_PROJECT_VERSION: '26'
+    CURRENT_PROJECT_VERSION: '28'
     SWIFT_VERSION: '6.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     GENERATE_INFOPLIST_FILE: true
@@ -58,8 +58,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.ios
-        MARKETING_VERSION: 0.2.17
-        CURRENT_PROJECT_VERSION: '28'
         SWIFT_OBJC_BRIDGING_HEADER: VPNRuntime/OpenVPNClientBridge.h
         'OTHER_LDFLAGS[sdk=iphoneos*]': ['$(inherited)', '$(SRCROOT)/VPNBuild/libRUWACOpenVPNDevice.a', '-lc++']
         'OTHER_LDFLAGS[sdk=iphonesimulator*]': ['$(inherited)', '$(SRCROOT)/VPNBuild/libRUWACOpenVPNSimulator.a', '-lc++']
