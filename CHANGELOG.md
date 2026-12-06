@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resume verified Codex threads whose index omits source metadata by checking the first record of the indexed rollout.
+
 ## v0.2.17i18 - 2026-12-06 - ios
 - Check available Fedora CLI and desktop package updates over pinned SSH without requesting installation. Managed hosts use the installed updater to check their configured repository.
 
