@@ -41,8 +41,8 @@ verifier uses no App Store Connect credential and performs no upload.
 
 ## Physical dictation and playback with the SSH fixture
 
-Install the indicated RUWAC build from internal TestFlight. Connect a test Mac
-and one physical device to the same private Wi-Fi. Identify the IPv4 addresses
+Install RUWAC 0.2.17 build 30 from RUWAC Internal in TestFlight. Connect a
+test Mac and one physical device to the same private Wi-Fi. Identify the IPv4 addresses
 of the Mac and that device. Run the existing synthetic SSH responder from the
 checkout with the acceptance dependencies installed, including Paramiko.
 
@@ -64,8 +64,7 @@ review the transcript. Switch to the other pane before approving and confirm
 the transcript stays with the original pane. Return, use **Add to Draft**, and
 confirm it appends without sending.
 
-In **Terminal options**, choose **Read output** (**Read recent output** on
-build 27). Confirm the fixture output plays, then switch panes while playback
+Open **Terminal options** and choose **Read output**. Confirm the fixture output plays, then switch panes while playback
 is active and confirm it stops. On a device that supports sustained on-device
 recognition, repeat dictation for 60–90 seconds with natural pauses and check
 that both the first and last phrases appear. Start another recording and put
