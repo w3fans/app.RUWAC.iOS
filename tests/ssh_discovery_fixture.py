@@ -28,6 +28,7 @@ from live_ssh_pty import read_pty_request, reviewed_input_request
 
 LIVE_PTY = None
 REVIEWED_PANE = None
+PHYSICAL_SPEECH_ACCOUNT = "physical-speech"
 PRIVATE_LAN_NETWORKS = tuple(IPv4Network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 
 
@@ -170,7 +171,7 @@ class Fixture(paramiko.ServerInterface):
         if separator and not re.fullmatch(r"[a-fA-F0-9]{32}", run_id):
             self.audit("password", username=username, accepted=False)
             return paramiko.AUTH_FAILED
-        allowed = username in {USERNAME, "refresh-ui", "picker-ui", "picker-read-fault", "wrong-pin", "oversized", "wrong-id", "legacy", "wrong-pane", "connection-scope", "picker-launch", "shell-window"} | PACKAGE_USERS | INTERACTIVE | IMAGE_USERS | DAEMON_START_USERS | FIRST_SESSION_USERS
+        allowed = username in {USERNAME, PHYSICAL_SPEECH_ACCOUNT, "refresh-ui", "picker-ui", "picker-read-fault", "wrong-pin", "oversized", "wrong-id", "legacy", "wrong-pane", "connection-scope", "picker-launch", "shell-window"} | PACKAGE_USERS | INTERACTIVE | IMAGE_USERS | DAEMON_START_USERS | FIRST_SESSION_USERS
         if username == PHONE_KEY_ACCOUNT:
             allowed = self.key_home is not None
         if username == "live-paste":
@@ -412,7 +413,7 @@ def discovery_reply(query, username, audit, terminal, threads=None):
                   "pid": 503, "started_ms": 1234, "phase": "running", "pane_ended": False,
                   "foreground": {"pid": 503, "command": "bash"}}
         return {"version": 0, "id": query["id"], "result": result}, 0
-    if username in {"picker-ui", "picker-read-fault", "preferred-terminal-ui"} and operation is None:
+    if username in {PHYSICAL_SPEECH_ACCOUNT, "picker-ui", "picker-read-fault", "preferred-terminal-ui"} and operation is None:
         if username == "picker-read-fault" and method == "pane.capture" and params.get("pane") == "pane_" + "8" * 32:
             with terminal.lock:
                 reject = not terminal.rejected_picker_capture
@@ -500,6 +501,8 @@ def discovery_reply(query, username, audit, terminal, threads=None):
                 text = "\n".join(f"Historical terminal line {line}" for line in range(1, 91)) + "\n" + text
             if username == "speech-target":
                 text += "\n" + "\n".join(f"Read aloud fixture line {line}." for line in range(1, 181))
+        if pane == RUNNING_PANE and username == PHYSICAL_SPEECH_ACCOUNT:
+            text += "\n" + "\n".join(f"Read aloud fixture line {line}." for line in range(1, 181))
         format = params.get("format", "plain")
         if format == "ansi":
             text = "\033[32m" + text + "\033[0m"
@@ -804,7 +807,7 @@ def main():
                     "name": "Speech acceptance fixture",
                     "hostname": listen_ip,
                     "port": manifest["port"],
-                    "username": "picker-ui",
+                    "username": PHYSICAL_SPEECH_ACCOUNT,
                     "auth": "PASSWORD",
                     "fingerprint": manifest["fingerprint"],
                     "executable": EXECUTABLE,

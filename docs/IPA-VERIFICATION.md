@@ -64,8 +64,8 @@ review the transcript. Switch to the other pane before approving and confirm
 the transcript stays with the original pane. Return, use **Add to Draft**, and
 confirm it appends without sending.
 
-Open **Terminal options** and choose **Read output**. Confirm the fixture output plays, then switch panes while playback
-is active and confirm it stops. On a device that supports sustained on-device
+Open **Terminal options** and choose **Read output**. The running pane has 180 lines of fixture text. Switch
+panes while playback is active and confirm it stops. On a device that supports sustained on-device
 recognition, repeat dictation for 60–90 seconds with natural pauses and check
 that both the first and last phrases appear. Start another recording and put
 RUWAC in the background. Return and confirm the recording stopped.
@@ -75,7 +75,7 @@ fixture audit. The check returns `true` when the expected sign-in occurred and
 neither pane received an input request.
 
 ```sh
-jq -es 'any(.[]; .event == "password" and .username == "picker-ui" and .accepted) and
+jq -es 'any(.[]; .event == "password" and .username == "physical-speech" and .accepted) and
         all(.[]; .method != "pane.sendText" and .method != "pane.sendKey")' \
   "$FIXTURE_PARENT/run/audit.jsonl"
 ```
