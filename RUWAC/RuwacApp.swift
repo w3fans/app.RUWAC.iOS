@@ -154,7 +154,6 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.connectionTabActive) private var tabActive
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var reader = PaneReadAloud()
     @State private var showingInlineOptions = false
     @State private var selectedInlineOption: (() -> Void)?
@@ -215,18 +214,8 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                 } label: {
                     Label("Fullscreen terminal", systemImage: "arrow.up.left.and.arrow.down.right")
                 }
-                Group {
-                    if horizontalSizeClass == .regular {
-                        Button("Terminal options", systemImage: "ellipsis.circle") {
-                            showingInlineOptions = true
-                        }
-                    } else {
-                        Menu {
-                            terminalOptions(output) { action in action() }
-                        } label: {
-                            Label("Terminal options", systemImage: "ellipsis.circle")
-                        }
-                    }
+                Button("Terminal options", systemImage: "ellipsis.circle") {
+                    showingInlineOptions = true
                 }
                 .accessibilityIdentifier("inline-terminal-options")
             }

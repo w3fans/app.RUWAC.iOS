@@ -31,7 +31,7 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let output = app.staticTexts["snapshot-output"]
         XCTAssertTrue(waitForLabel(output, containing: "SSH running pane output"))
         let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
-        try tapWhenReady(draft)
+        try focusInlineDraft(draft, in: app)
         draft.typeText("keep the exact draft")
         try tapWhenReady(app.buttons["Fullscreen terminal"])
         try tapWhenReady(app.buttons["fullscreen-terminal-options"])
@@ -189,13 +189,16 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let originalSession = app.buttons["a"].firstMatch
         try tapWhenReady(originalSession)
         let originalID = "pane_" + String(repeating: "2", count: 32)
-        let pane = app.descendants(matching: .any).matching(identifier: originalID).firstMatch
-        XCTAssertTrue(pane.waitForExistence(timeout: 12))
-        pane.tap()
+        let pane = app.buttons[originalID]
+        let output = app.staticTexts["snapshot-output"]
+        try tapWhenReady(pane)
+        if !output.waitForExistence(timeout: 5), pane.exists, pane.isHittable, pane.isEnabled {
+            try tapWhenReady(pane)
+        }
+        XCTAssertTrue(waitForLabel(output, containing: "SSH running pane output"))
 
         let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
-        XCTAssertTrue(draft.waitForExistence(timeout: 12))
-        draft.tap()
+        try tapWhenReady(draft)
         draft.typeText("typed")
         let dictate = app.buttons["Dictate on device"]
         XCTAssertTrue(dictate.waitForExistence(timeout: 8))
@@ -412,7 +415,7 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let snapshot = app.staticTexts["snapshot-output"]
         XCTAssertTrue(waitForLabel(snapshot, containing: "Paste receipts 0\nEnter receipts 0"))
         let draft = app.textFields["terminal-draft"]
-        try tapWhenReady(draft)
+        try focusInlineDraft(draft, in: app)
         draft.typeText("unsent fixture draft")
         XCTAssertEqual(draft.value as? String, "unsent fixture draft")
         if app.buttons["Hide Keyboard"].exists {
@@ -1033,8 +1036,16 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         app.launchEnvironment["RUWAC_UI_TEST_ATTACHMENT"] = attachment
         app.launchEnvironment["RUWAC_UI_TEST_HOST_JSON"] = String(decoding: data, as: UTF8.self)
         app.launch()
-        try tapWhenReady(app.buttons["Import JSON"])
+        let importJSON = app.buttons["Import JSON"]
         let review = app.navigationBars["Review Host Import"]
+        let summary = app.staticTexts["host-import-summary"]
+        try tapWhenReady(importJSON)
+        if !summary.waitForExistence(timeout: 5), !review.exists, !app.alerts.firstMatch.exists,
+           importJSON.exists, importJSON.isHittable, importJSON.isEnabled {
+            // Retry a missed simulator toolbar tap before the local review has opened.
+            try tapWhenReady(importJSON)
+        }
+        XCTAssertTrue(summary.waitForExistence(timeout: 12), "The fixture host import review should appear.")
         let confirm = review.buttons["Import Hosts"]
         func importDismissed(timeout: TimeInterval) -> Bool {
             let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: review)
@@ -1133,6 +1144,16 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         opened.tap()
         XCTAssertTrue(waitForLabel(app.staticTexts["snapshot-output"], containing: "Reviewed provider picker"))
         XCTAssertFalse(app.secureTextFields["ssh-password"].exists)
+    }
+
+    @MainActor
+    private func focusInlineDraft(_ draft: XCUIElement, in app: XCUIApplication) throws {
+        let hideKeyboard = app.buttons["Hide Keyboard"]
+        try tapWhenReady(draft)
+        if !hideKeyboard.waitForExistence(timeout: 3) {
+            try tapWhenReady(draft)
+        }
+        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 8), "The selected pane draft should gain focus.")
     }
 
     @MainActor
@@ -1255,6 +1276,7 @@ extension SSHDiscoveryNavigationTests {
         XCTAssertTrue(output.waitForExistence(timeout: 12))
         try tapWhenReady(menu)
         try tapWhenReady(app.buttons["Next Window"])
+        XCTAssertTrue(waitForLabel(output, containing: "SSH running pane output"))
         try tapWhenReady(app.buttons["Review draft"])
         XCTAssertEqual(draft.value as? String, "unsent fullscreen window draft")
         try tapWhenReady(app.buttons["Hide draft"])

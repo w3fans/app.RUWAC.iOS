@@ -4,7 +4,9 @@
 
 - Review a private VPN profile, connect through a native packet tunnel, and set automatic VPN behavior for multiple home Wi-Fi names.
 - Open VPN settings and see or change the connection status from Hosts.
-- Open terminal options in a sheet on regular-width layouts so Read Output can be selected reliably on iPad.
+
+## v0.2.17i19 - 2026-12-11 - ios
+- Open terminal options in a sheet so Read Output can be selected reliably on iPhone and iPad.
 - Resume verified Codex threads whose index omits source metadata by checking the first record of the indexed rollout.
 
 ## v0.2.17i18 - 2026-12-06 - ios
