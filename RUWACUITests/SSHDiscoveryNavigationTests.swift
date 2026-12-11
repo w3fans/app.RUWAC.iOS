@@ -194,13 +194,16 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let originalSession = app.buttons["a"].firstMatch
         try tapWhenReady(originalSession)
         let originalID = "pane_" + String(repeating: "2", count: 32)
-        let pane = app.descendants(matching: .any).matching(identifier: originalID).firstMatch
-        XCTAssertTrue(pane.waitForExistence(timeout: 12))
-        pane.tap()
+        let pane = app.buttons[originalID]
+        let output = app.staticTexts["snapshot-output"]
+        try tapWhenReady(pane)
+        if !output.waitForExistence(timeout: 5), pane.exists, pane.isHittable, pane.isEnabled {
+            try tapWhenReady(pane)
+        }
+        XCTAssertTrue(waitForLabel(output, containing: "SSH running pane output"))
 
         let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
-        XCTAssertTrue(draft.waitForExistence(timeout: 12))
-        draft.tap()
+        try tapWhenReady(draft)
         draft.typeText("typed")
         let dictate = app.buttons["Dictate on device"]
         XCTAssertTrue(dictate.waitForExistence(timeout: 8))
