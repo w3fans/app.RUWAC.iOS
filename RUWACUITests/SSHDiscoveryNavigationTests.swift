@@ -1033,8 +1033,16 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         app.launchEnvironment["RUWAC_UI_TEST_ATTACHMENT"] = attachment
         app.launchEnvironment["RUWAC_UI_TEST_HOST_JSON"] = String(decoding: data, as: UTF8.self)
         app.launch()
-        try tapWhenReady(app.buttons["Import JSON"])
+        let importJSON = app.buttons["Import JSON"]
         let review = app.navigationBars["Review Host Import"]
+        let summary = app.staticTexts["host-import-summary"]
+        try tapWhenReady(importJSON)
+        if !summary.waitForExistence(timeout: 5), !review.exists, !app.alerts.firstMatch.exists,
+           importJSON.exists, importJSON.isHittable, importJSON.isEnabled {
+            // Retry a missed simulator toolbar tap before the local review has opened.
+            try tapWhenReady(importJSON)
+        }
+        XCTAssertTrue(summary.waitForExistence(timeout: 12), "The fixture host import review should appear.")
         let confirm = review.buttons["Import Hosts"]
         func importDismissed(timeout: TimeInterval) -> Bool {
             let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: review)
