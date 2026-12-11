@@ -31,7 +31,12 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let output = app.staticTexts["snapshot-output"]
         XCTAssertTrue(waitForLabel(output, containing: "SSH running pane output"))
         let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
+        let hideKeyboard = app.buttons["Hide Keyboard"]
         try tapWhenReady(draft)
+        if !hideKeyboard.waitForExistence(timeout: 3) {
+            try tapWhenReady(draft)
+        }
+        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 8), "The selected pane draft should gain focus.")
         draft.typeText("keep the exact draft")
         try tapWhenReady(app.buttons["Fullscreen terminal"])
         try tapWhenReady(app.buttons["fullscreen-terminal-options"])
