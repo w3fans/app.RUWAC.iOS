@@ -31,12 +31,7 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let output = app.staticTexts["snapshot-output"]
         XCTAssertTrue(waitForLabel(output, containing: "SSH running pane output"))
         let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
-        let hideKeyboard = app.buttons["Hide Keyboard"]
-        try tapWhenReady(draft)
-        if !hideKeyboard.waitForExistence(timeout: 3) {
-            try tapWhenReady(draft)
-        }
-        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 8), "The selected pane draft should gain focus.")
+        try focusInlineDraft(draft, in: app)
         draft.typeText("keep the exact draft")
         try tapWhenReady(app.buttons["Fullscreen terminal"])
         try tapWhenReady(app.buttons["fullscreen-terminal-options"])
@@ -420,7 +415,7 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let snapshot = app.staticTexts["snapshot-output"]
         XCTAssertTrue(waitForLabel(snapshot, containing: "Paste receipts 0\nEnter receipts 0"))
         let draft = app.textFields["terminal-draft"]
-        try tapWhenReady(draft)
+        try focusInlineDraft(draft, in: app)
         draft.typeText("unsent fixture draft")
         XCTAssertEqual(draft.value as? String, "unsent fixture draft")
         if app.buttons["Hide Keyboard"].exists {
@@ -1149,6 +1144,16 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         opened.tap()
         XCTAssertTrue(waitForLabel(app.staticTexts["snapshot-output"], containing: "Reviewed provider picker"))
         XCTAssertFalse(app.secureTextFields["ssh-password"].exists)
+    }
+
+    @MainActor
+    private func focusInlineDraft(_ draft: XCUIElement, in app: XCUIApplication) throws {
+        let hideKeyboard = app.buttons["Hide Keyboard"]
+        try tapWhenReady(draft)
+        if !hideKeyboard.waitForExistence(timeout: 3) {
+            try tapWhenReady(draft)
+        }
+        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 8), "The selected pane draft should gain focus.")
     }
 
     @MainActor
