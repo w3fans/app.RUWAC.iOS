@@ -92,12 +92,10 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         app.buttons["Discover Sessions"].tap()
         try signIn(app, password: fixture.password)
         let dashboard = app.buttons["Agents and Panes"]
-        XCTAssertTrue(dashboard.waitForExistence(timeout: 12))
-        dashboard.tap()
         let pane = app.buttons["pane_" + String(repeating: "2", count: 32)]
-        XCTAssertTrue(pane.waitForExistence(timeout: 12))
+        try reveal(pane, byTapping: dashboard)
         XCTAssertTrue(pane.label.contains("Codex"))
-        pane.tap()
+        try tapWhenReady(pane)
         return app
     }
 
@@ -238,14 +236,12 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         app.buttons["Discover Sessions"].tap()
         try signIn(app, password: fixture.password)
         let originalSession = app.buttons["a"].firstMatch
-        try tapWhenReady(originalSession)
         let originalID = "pane_" + String(repeating: "2", count: 32)
-        let pane = app.descendants(matching: .any).matching(identifier: originalID).firstMatch
-        XCTAssertTrue(pane.waitForExistence(timeout: 12))
-        pane.tap()
+        let pane = app.buttons[originalID]
+        try reveal(pane, byTapping: originalSession)
         let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
-        XCTAssertTrue(draft.waitForExistence(timeout: 12))
-        draft.tap()
+        try reveal(draft, byTapping: pane)
+        try focusInlineDraft(draft, in: app)
         draft.typeText("keep this with a")
 
         let sessions = app.buttons["terminal-sessions"]
@@ -633,10 +629,7 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         try signIn(app, password: fixture.password)
         let session = app.buttons["SSH fixture session"]
         let pane = app.buttons["pane_" + String(repeating: "2", count: 32)]
-        try tapWhenReady(session)
-        if !pane.waitForExistence(timeout: 5), session.exists, session.isHittable, session.isEnabled {
-            try tapWhenReady(session)
-        }
+        try reveal(pane, byTapping: session)
         try tapWhenReady(pane)
 
         let output = app.staticTexts["snapshot-output"]
@@ -1161,6 +1154,19 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 8), "The selected pane draft should gain focus.")
     }
 
+    // Retry a navigation tap only while its destination is absent and the original control is still available.
+    @MainActor
+    private func reveal(_ destination: XCUIElement, byTapping control: XCUIElement) throws {
+        try tapWhenReady(control)
+        if !destination.waitForExistence(timeout: 5), control.exists, control.isHittable, control.isEnabled {
+            try tapWhenReady(control)
+        }
+        guard destination.waitForExistence(timeout: 12) else {
+            XCTFail("The expected navigation destination did not appear: \(destination)")
+            throw NSError(domain: "Fixture", code: 3)
+        }
+    }
+
     @MainActor
     private func tapWhenReady(_ element: XCUIElement) throws {
         let actionable = NSPredicate(format: "exists == true AND hittable == true AND enabled == true")
@@ -1506,18 +1512,21 @@ extension SSHDiscoveryNavigationTests {
         let fullscreenMenu = app.buttons["fullscreen-terminal-options"]
         let paused = app.staticTexts["Auto-refresh paused · Connected"].firstMatch
         XCTAssertTrue(paused.waitForExistence(timeout: 8))
-        try tapWhenReady(fullscreenMenu)
+        let resume = app.buttons["Resume automatic refresh"]
+        try reveal(resume, byTapping: fullscreenMenu)
         let beforeResuming = output.label
-        try tapWhenReady(app.buttons["Resume automatic refresh"])
+        try tapWhenReady(resume)
         waitForNextCapture(output, after: beforeResuming)
-        try tapWhenReady(fullscreenMenu)
-        try tapWhenReady(app.buttons["Pause automatic refresh"])
+        let pause = app.buttons["Pause automatic refresh"]
+        try reveal(pause, byTapping: fullscreenMenu)
+        try tapWhenReady(pause)
         XCTAssertTrue(paused.waitForExistence(timeout: 8))
         let scroll = app.scrollViews["fullscreen-snapshot-output-scroll"]
         XCTAssertTrue(scroll.waitForExistence(timeout: 12))
         scroll.swipeDown()
-        try tapWhenReady(app.buttons["fullscreen-terminal-options"])
-        try tapWhenReady(app.buttons["Follow output"])
+        let follow = app.buttons["Follow output"]
+        try reveal(follow, byTapping: fullscreenMenu)
+        try tapWhenReady(follow)
         let before = output.label
         XCTAssertTrue(paused.exists)
         let refresh = app.buttons["fullscreen-refresh"]
