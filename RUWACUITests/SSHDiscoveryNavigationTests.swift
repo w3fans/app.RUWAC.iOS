@@ -1298,7 +1298,7 @@ extension SSHDiscoveryNavigationTests {
         try tapWhenReady(menu)
         try tapWhenReady(app.buttons["Next Window"])
         XCTAssertTrue(waitForLabel(output, containing: "SSH running pane output"))
-        try tapWhenReady(app.buttons["Review draft"])
+        try reveal(draft, byTapping: app.buttons["Review draft"])
         XCTAssertEqual(draft.value as? String, "unsent fullscreen window draft")
         try tapWhenReady(app.buttons["Hide draft"])
 
