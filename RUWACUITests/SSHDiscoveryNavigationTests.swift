@@ -404,9 +404,11 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint,
                                     username: "unresolved-input", socket: "")
         try tapWhenReady(app.buttons["Discover Sessions"])
-        try signIn(app, password: fixture.password)
-        try tapWhenReady(app.buttons["SSH fixture session"])
-        try tapWhenReady(app.buttons["pane_" + String(repeating: "2", count: 32)])
+        let session = app.buttons["SSH fixture session"]
+        try signIn(app, password: fixture.password, revealing: session)
+        let pane = app.buttons["pane_" + String(repeating: "2", count: 32)]
+        try reveal(pane, byTapping: session)
+        try tapWhenReady(pane)
 
         let snapshot = app.staticTexts["snapshot-output"]
         XCTAssertTrue(waitForLabel(snapshot, containing: "Paste receipts 0\nEnter receipts 0"))
@@ -626,8 +628,8 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let fixture = try Fixture.read()
         let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "key-confirmation")
         try tapWhenReady(app.buttons["Discover Sessions"])
-        try signIn(app, password: fixture.password)
         let session = app.buttons["SSH fixture session"]
+        try signIn(app, password: fixture.password, revealing: session)
         let pane = app.buttons["pane_" + String(repeating: "2", count: 32)]
         try reveal(pane, byTapping: session)
         try tapWhenReady(pane)
@@ -1059,7 +1061,9 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
             }
             XCTAssertTrue(importDismissed(timeout: 12), "The fixture host import review should close after confirmation.")
         }
-        try tapWhenReady(app.buttons["saved-host-ssh-fixture"])
+        let savedHost = app.buttons["saved-host-ssh-fixture"]
+        let destination = app.navigationBars["SSH fixture host"]
+        try reveal(destination, byTapping: savedHost)
         return app
     }
 
@@ -1179,7 +1183,8 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func signIn(_ app: XCUIApplication, password: String, tapPasswordField: Bool = true) throws {
+    private func signIn(_ app: XCUIApplication, password: String, tapPasswordField: Bool = true,
+                        revealing destination: XCUIElement? = nil) throws {
         let field = app.secureTextFields["ssh-password"]
         guard field.waitForExistence(timeout: 8) else {
             XCTFail("SSH password prompt did not appear")
@@ -1187,7 +1192,12 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         }
         if tapPasswordField { try tapWhenReady(field) }
         field.typeText(password)
-        try tapWhenReady(app.buttons["ssh-submit-password"])
+        let submit = app.buttons["ssh-submit-password"]
+        if let destination {
+            try reveal(destination, byTapping: submit)
+        } else {
+            try tapWhenReady(submit)
+        }
     }
 
     @MainActor
