@@ -631,8 +631,13 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         let app = try openSavedHost(fixture: fixture, fingerprint: fixture.fingerprint, username: "key-confirmation")
         try tapWhenReady(app.buttons["Discover Sessions"])
         try signIn(app, password: fixture.password)
-        try tapWhenReady(app.buttons["SSH fixture session"])
-        try tapWhenReady(app.buttons["pane_" + String(repeating: "2", count: 32)])
+        let session = app.buttons["SSH fixture session"]
+        let pane = app.buttons["pane_" + String(repeating: "2", count: 32)]
+        try tapWhenReady(session)
+        if !pane.waitForExistence(timeout: 5), session.exists, session.isHittable, session.isEnabled {
+            try tapWhenReady(session)
+        }
+        try tapWhenReady(pane)
 
         let output = app.staticTexts["snapshot-output"]
         try tapWhenReady(app.buttons["Keys"])
@@ -663,7 +668,7 @@ final class SSHDiscoveryNavigationTests: XCTestCase {
         try tapWhenReady(settings.buttons["Done"])
 
         let draft = app.descendants(matching: .any).matching(identifier: "terminal-draft").firstMatch
-        try tapWhenReady(draft)
+        try focusInlineDraft(draft, in: app)
         draft.typeText("review this draft")
         try tapWhenReady(app.buttons["Send to terminal"])
         XCTAssertTrue(app.buttons["Paste and Send Enter"].waitForExistence(timeout: 8))
