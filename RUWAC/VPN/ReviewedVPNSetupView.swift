@@ -191,21 +191,9 @@ struct ReviewedVPNSetupView: View {
 struct VPNHostRow: View {
     let controller: VPNSettingsController
     let openSettings: () -> Void
-    @State private var reviewConnection = false
-    @State private var issue = false
 
     var body: some View {
-        Menu {
-            Button("VPN Settings", systemImage: "gearshape", action: openSettings)
-            if controller.configured {
-                Button("Connect VPN", systemImage: "lock.shield") { reviewConnection = true }
-                    .disabled(!controller.canConnect)
-                Button("Disconnect VPN", systemImage: "lock.open") {
-                    perform { try await controller.disconnect() }
-                }
-                .disabled(!controller.canDisconnect)
-            }
-        } label: {
+        Button(action: openSettings) {
             LabeledContent {
                 Text(controller.automatic ? "\(controller.statusText) · Automatic" : controller.statusText)
                     .foregroundStyle(.secondary)
@@ -214,23 +202,6 @@ struct VPNHostRow: View {
             }
         }
         .accessibilityIdentifier("hosts-vpn")
-        .confirmationDialog("Connect RUWAC VPN?", isPresented: $reviewConnection, titleVisibility: .visible) {
-            Button("Connect RUWAC VPN") { perform { try await controller.connect() } }
-        } message: {
-            Text("iOS can replace the active VPN when RUWAC connects.")
-        }
-        .alert("Couldn’t Change VPN", isPresented: $issue) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Review the saved profile and VPN settings.")
-        }
-    }
-
-    private func perform(_ action: @escaping @MainActor () async throws -> Void) {
-        Task {
-            do { try await action() }
-            catch { issue = true }
-        }
     }
 }
 

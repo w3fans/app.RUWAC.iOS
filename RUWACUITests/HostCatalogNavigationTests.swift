@@ -144,11 +144,10 @@ final class HostCatalogNavigationTests: XCTestCase {
         app.launch()
         let vpn = app.buttons["hosts-vpn"]
         XCTAssertTrue(vpn.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(vpn.isHittable)
         vpn.tap()
-        let settings = app.buttons["VPN Settings"]
+        let settings = app.navigationBars["VPN"]
         XCTAssertTrue(settings.waitForExistence(timeout: 12), app.debugDescription)
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["VPN"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.buttons["Import Private Setup"].exists)
         app.buttons["Done"].tap()
         XCTAssertTrue(vpn.waitForExistence(timeout: 12))
