@@ -83,6 +83,69 @@ class ThreadMetadataBoundaries(unittest.TestCase):
                 item, = helper.listing({}, "codex")["threads"]
                 self.assertFalse(item["resumable"])
 
+    def test_later_codex_pages_verify_their_own_rollouts(self):
+        with tempfile.TemporaryDirectory(dir=".") as scratch:
+            home = Path(scratch).resolve()
+            sessions = home / "sessions"
+            sessions.mkdir()
+            records = []
+            for index in range(601):
+                identity = f"aaaaaaaa-aaaa-4aaa-8aaa-{index:012d}"
+                rollout = sessions / f"rollout-fixture-{identity}.jsonl"
+                records.append((identity, f"Thread {index}", str(home), 601 - index, 0, str(rollout)))
+                if index in (512, 513, 600):
+                    source = {"subagent": "review"} if index == 512 else "cli"
+                    event = {"type": "session_meta", "payload": {
+                        "id": identity, "cwd": str(home), "source": source}}
+                    rollout.write_text(json.dumps(event) + "\n")
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db, db:
+                db.execute("CREATE TABLE threads(id, title, cwd, updated_at, archived, rollout_path)")
+                db.executemany("INSERT INTO threads VALUES(?,?,?,?,?,?)", records)
+
+            with patch.dict(helper.os.environ, CODEX_HOME=str(home)):
+                with patch.object(helper, "rollout_source", wraps=helper.rollout_source) as read:
+                    page = helper.listing({"offset": 500}, "codex")
+                rows = {item["id"]: item for item in page["threads"]}
+                self.assertNotIn(records[512][0], rows)
+                self.assertTrue(rows[records[513][0]]["resumable"])
+                self.assertFalse(rows[records[514][0]]["resumable"])
+                self.assertEqual(page["next_offset"], 600)
+                self.assertEqual([call.args[2] for call in read.call_args_list], [r[0] for r in records[500:600]])
+                last = helper.listing({"offset": page["next_offset"]}, "codex")
+                self.assertIsNone(last["next_offset"])
+                item, = last["threads"]
+                self.assertEqual(item["id"], records[600][0])
+                self.assertTrue(item["resumable"])
+                shown = helper.listing({"offset": 500, "include_internal": True}, "codex")
+                review = shown["threads"][12]
+                self.assertTrue(review["internal_review"])
+                self.assertFalse(review["resumable"])
+
+    def test_codex_search_can_continue_past_a_page_of_hidden_rollouts(self):
+        with tempfile.TemporaryDirectory(dir=".") as scratch, patch.object(helper, "PAGE_SIZE", 1):
+            home = Path(scratch).resolve()
+            review = json.dumps({"subagent": "review"})
+            with closing(sqlite3.connect(home / "state_5.sqlite")) as db, db:
+                db.execute("CREATE TABLE threads(id, title, cwd, updated_at, archived, source, rollout_path)")
+                for index, (title, source) in enumerate((
+                    ("Unrelated", None), ("Match indexed", review), ("Match rollout", None), ("Match live", "cli")
+                )):
+                    identity = f"aaaaaaaa-aaaa-4aaa-8aaa-{index:012d}"
+                    db.execute("INSERT INTO threads VALUES(?,?,?,?,?,?,?)",
+                               (identity, title, str(home), 4 - index, 0, source, str(index)))
+            with patch.dict(helper.os.environ, CODEX_HOME=str(home)), \
+                    patch.object(helper, "rollout_source", return_value=json.loads(review)) as read:
+                first = helper.listing({"query": "MATCH"}, "codex")
+                self.assertEqual(first["threads"], [])
+                self.assertEqual(first["next_offset"], 1)
+                last = helper.listing({"query": "MATCH", "offset": first["next_offset"]}, "codex")
+                self.assertIsNone(last["next_offset"])
+                item, = last["threads"]
+                self.assertEqual(item["title"], "Match live")
+                self.assertTrue(item["resumable"])
+                read.assert_called_once()
+                self.assertEqual(read.call_args.args[1], "2")
+
     def metadata(self, content):
         with tempfile.TemporaryDirectory(dir=".") as scratch:
             file = Path(scratch) / "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jsonl"
