@@ -75,7 +75,7 @@ struct SavedThreadsView: View {
                 }
                 if reviewing != nil { ProgressView("Checking RUWAC connection…") }
                 if pending != nil { ProgressView("Opening Thread…") }
-                if rows.isEmpty && searched && lookup == nil && failure == nil {
+                if rows.isEmpty && searched && nextOffset == nil && lookup == nil && failure == nil {
                     ContentUnavailableView("No Matching Threads", systemImage: "magnifyingglass")
                 }
                 ForEach(rows, content: threadRow)

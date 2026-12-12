@@ -19,7 +19,6 @@ PAGE_SIZE = 100
 MAX_OFFSET = 100_000
 CODEX_TITLE_BYTES = 16 * 1024 * 1024
 CODEX_META_BYTES = 65_536
-CODEX_META_FILES = 512
 CODEX_INTERACTIVE = ("cli", "vscode", "exec", "appServer", "mcp")
 REQUEST_LIMIT = 16_384
 REPLY_LIMIT = 1_048_576
@@ -150,7 +149,7 @@ def codex_titles(home):
     return names
 
 
-def codex_rows(identity=None, query=""):
+def codex_rows(identity=None, query="", offset=0, include_internal=True):
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().absolute()
     candidates = []
     for path in home.glob("state_*.sqlite"):
@@ -181,7 +180,7 @@ def codex_rows(identity=None, query=""):
             statement += " WHERE id = ? LIMIT 2"
             params = (identity,)
             names = {}
-        remaining_rollouts = CODEX_META_FILES
+        matched = 0
         for index, (tid, title, folder, updated, archived, source, name, rollout) in enumerate(connection.execute(statement, params)):
             check_time()
             if index >= MAX_OFFSET:
@@ -192,10 +191,15 @@ def codex_rows(identity=None, query=""):
             if query and not matches_query(entry, query):
                 continue
             source = codex_source(source)
-            if source is None and rollout and remaining_rollouts:
-                remaining_rollouts -= 1
-                source = rollout_source(home, rollout, tid, folder)
             internal, trusted = classify_codex_source(source)
+            if internal and not include_internal:
+                continue
+            # Page the index before opening files. A review discovered only in a
+            # rollout occupies its slot so subsequent offsets need no earlier files.
+            if source is None and rollout and offset <= matched < offset + PAGE_SIZE:
+                source = rollout_source(home, rollout, tid, folder)
+                internal, trusted = classify_codex_source(source)
+            matched += 1
             entry["internal_review"] = internal
             entry["resumable"] = trusted and entry["folder"] == folder and entry["folder"].startswith("/")
             yield entry
@@ -327,14 +331,16 @@ def listing(options, provider):
         rows, warning = claude_rows()
         rows = (entry for entry in rows if matches_query(entry, query))
     else:
-        rows, warning = codex_rows(query=query), None
-    matched = (entry for entry in rows if include_internal or not entry["internal_review"])
+        rows = codex_rows(query=query, offset=offset, include_internal=include_internal)
+        warning = None
     result = []
-    for index, entry in enumerate(matched):
+    for index, entry in enumerate(rows):
         if index < offset:
             continue
-        if len(result) == PAGE_SIZE:
+        if index == offset + PAGE_SIZE:
             return {"threads": result, "next_offset": offset + PAGE_SIZE, "warning": warning}
+        if entry["internal_review"] and not include_internal:
+            continue
         if entry["resumable"]:
             entry["folder_identity"] = folder_identity(entry["folder"])
             entry["resumable"] = entry["folder_identity"] is not None
