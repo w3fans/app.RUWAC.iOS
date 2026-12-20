@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+## v0.2.17i20 - 2026-12-20 - ios
 - Copy loaded terminal output, select text from a stable snapshot, and set a persistent output text size in inline and fullscreen Terminal Options.
 
 ## v0.2.17i19 - 2026-12-11 - ios
