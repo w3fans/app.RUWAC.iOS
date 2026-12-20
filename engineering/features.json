@@ -79,6 +79,11 @@
     "test": "RUWACUITests/HostNavigationTests.swift",
     "method": "testTerminalPalettePersistsInInlineAndFullscreenOutput"
   },
+  "IOS-OUTPUT-005": {
+    "behavior": "Select a snapshot and keep the output text size when entering fullscreen",
+    "test": "RUWACUITests/HostNavigationTests.swift",
+    "method": "testTerminalOutputSelectionAndTextSizeAreAvailableInFullscreen"
+  },
   "IOS-SUPPORT-001": {
     "behavior": "Persist a bounded and deduplicated local history of sanitized diagnostic summaries",
     "test": "RUWACTests/SupportIncidentsTests.swift",

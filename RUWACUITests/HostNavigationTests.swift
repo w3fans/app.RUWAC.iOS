@@ -21,7 +21,7 @@ final class HostNavigationTests: XCTestCase {
         let stepper = app.steppers["terminal-output-text-size"]
         XCTAssertTrue(stepper.waitForExistence(timeout: 8))
         let originalSize = stepper.label
-        stepper.buttons["Increment"].tap()
+        stepper.buttons["terminal-output-text-size-Increment"].tap()
         let newSize = stepper.label
         XCTAssertNotEqual(newSize, originalSize)
         app.buttons["Done"].tap()
@@ -30,7 +30,7 @@ final class HostNavigationTests: XCTestCase {
         app.buttons["fullscreen-terminal-options"].tap()
         XCTAssertTrue(stepper.waitForExistence(timeout: 8))
         XCTAssertEqual(stepper.label, newSize)
-        stepper.buttons["Decrement"].tap()
+        stepper.buttons["terminal-output-text-size-Decrement"].tap()
         XCTAssertEqual(stepper.label, originalSize)
         XCTAssertTrue(app.buttons["Copy output"].isEnabled)
     }
