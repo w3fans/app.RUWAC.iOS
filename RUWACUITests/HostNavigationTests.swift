@@ -2,6 +2,40 @@ import XCTest
 
 final class HostNavigationTests: XCTestCase {
     @MainActor
+    func testTerminalOutputSelectionAndTextSizeAreAvailableInFullscreen() {
+        let app = XCUIApplication()
+        app.launch()
+        open("Workbench", in: app)
+        open("Workshop", in: app)
+        open("Pane 1", in: app)
+
+        app.buttons["inline-terminal-options"].tap()
+        let select = app.buttons["Select text"]
+        XCTAssertTrue(select.waitForExistence(timeout: 8))
+        select.tap()
+        let captured = app.staticTexts["terminal-output-selection"]
+        XCTAssertTrue(captured.waitForExistence(timeout: 8))
+        XCTAssertTrue(captured.label.contains("24 checks passed"))
+        app.buttons["Back"].tap()
+
+        let stepper = app.steppers["terminal-output-text-size"]
+        XCTAssertTrue(stepper.waitForExistence(timeout: 8))
+        let originalSize = stepper.label
+        stepper.buttons["Increment"].tap()
+        let newSize = stepper.label
+        XCTAssertNotEqual(newSize, originalSize)
+        app.buttons["Done"].tap()
+
+        app.buttons["Fullscreen terminal"].tap()
+        app.buttons["fullscreen-terminal-options"].tap()
+        XCTAssertTrue(stepper.waitForExistence(timeout: 8))
+        XCTAssertEqual(stepper.label, newSize)
+        stepper.buttons["Decrement"].tap()
+        XCTAssertEqual(stepper.label, originalSize)
+        XCTAssertTrue(app.buttons["Copy output"].isEnabled)
+    }
+
+    @MainActor
     func testTerminalColorToggleAndFullscreenKeepTheSelectedSnapshot() {
         let app = XCUIApplication()
         app.launch()

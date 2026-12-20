@@ -153,6 +153,9 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.connectionTabActive) private var tabActive
+    @AppStorage("terminal-output-text-size") private var storedOutputTextSize = 17
+    @ScaledMetric(relativeTo: .body) private var outputTextScale = 1.0
+    @State private var selectedOutput: String?
     @State private var reader = PaneReadAloud()
     @State private var showingInlineOptions = false
     @State private var selectedInlineOption: (() -> Void)?
@@ -176,6 +179,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
             Divider()
             SnapshotOutputView(output: output, colors: colors, identifier: "snapshot-output", follows: followsLatest,
                                viewport: viewport, viewportActive: tabActive && !fullscreen,
+                               fontSize: outputFontSize,
                                pauseFollowing: pauseFollowing, pickerOptions: pickerOptions,
                                pickerEnabled: pickerEnabled, choosePickerOption: choosePickerOption)
         }
@@ -224,6 +228,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                 Section {
                     terminalOptions(output, perform: selectInlineOption)
                 }
+                outputActions(output)
             }
         }
         .fullScreenCover(isPresented: $fullscreen, onDismiss: {
@@ -237,6 +242,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
             NavigationStack {
                 SnapshotOutputView(output: output, colors: colors, identifier: "fullscreen-snapshot-output",
                                    follows: followsLatest, viewport: viewport, viewportActive: tabActive && fullscreen,
+                                   fontSize: outputFontSize,
                                    pauseFollowing: pauseFollowing, pickerOptions: pickerOptions, pickerEnabled: pickerEnabled, choosePickerOption: choosePickerOption)
                     .safeAreaInset(edge: .bottom, spacing: 0) { footer(true) }
                     .navigationTitle(title)
@@ -279,6 +285,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
                             Section {
                                 terminalOptions(output, perform: selectFullscreenOption)
                             }
+                            outputActions(output)
                         }
                     }
             }
@@ -288,14 +295,51 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     private func optionsSheet<Content: View>(cancel: @escaping () -> Void,
                                              @ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
-            Form(content: content)
-                .navigationTitle("Terminal Options")
+            Group {
+                if let selectedOutput {
+                    ScrollView {
+                        Text(verbatim: selectedOutput)
+                            .font(.system(size: outputFontSize, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                            .accessibilityIdentifier("terminal-output-selection")
+                    }
+                } else {
+                    Form(content: content)
+                }
+            }
+                .navigationTitle(selectedOutput == nil ? "Terminal Options" : "Select Text")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done", action: cancel)
+                        if selectedOutput == nil {
+                            Button("Done", action: cancel)
+                        } else {
+                            Button("Back") { selectedOutput = nil }
+                        }
                     }
                 }
+        }
+    }
+
+    private var outputTextSize: Int { min(26, max(10, storedOutputTextSize)) }
+    private var outputFontSize: CGFloat { CGFloat(outputTextSize) * outputTextScale }
+
+    private func outputActions(_ output: TerminalOutput) -> some View {
+        Section("Output") {
+            Button("Copy output", systemImage: "doc.on.doc") {
+                UIPasteboard.general.setItems([["public.utf8-plain-text": output.plainText]],
+                                             options: [.localOnly: true])
+            }
+            .disabled(output.plainText.isEmpty)
+            Button("Select text", systemImage: "text.cursor") { selectedOutput = output.plainText }
+                .disabled(output.plainText.isEmpty)
+            Stepper("Output text size: \(outputTextSize) pt", value: Binding(
+                get: { outputTextSize },
+                set: { storedOutputTextSize = $0 }
+            ), in: 10...26)
+            .accessibilityIdentifier("terminal-output-text-size")
         }
     }
 
@@ -305,6 +349,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     }
 
     private func finishInlineOption() {
+        selectedOutput = nil
         let option = selectedInlineOption
         selectedInlineOption = nil
         guard !fullscreen, tabActive, scenePhase == .active else { return }
@@ -312,6 +357,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     }
 
     private func clearInlineOptions() {
+        selectedOutput = nil
         selectedInlineOption = nil
         showingInlineOptions = false
     }
@@ -322,6 +368,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     }
 
     private func finishFullscreenOption() {
+        selectedOutput = nil
         let option = selectedFullscreenOption
         selectedFullscreenOption = nil
         guard fullscreen, tabActive, scenePhase == .active else { return }
@@ -329,6 +376,7 @@ struct SnapshotPresentation<FullscreenActions: View, Footer: View>: View {
     }
 
     private func clearFullscreenOptions() {
+        selectedOutput = nil
         selectedFullscreenOption = nil
         showingFullscreenOptions = false
     }
@@ -407,6 +455,7 @@ private struct SnapshotOutputView: View {
     let follows: Bool
     let viewport: TerminalViewport
     let viewportActive: Bool
+    let fontSize: CGFloat
     let pauseFollowing: () -> Void
     let pickerOptions: [TerminalPickerChoice]
     let pickerEnabled: Bool
@@ -421,7 +470,7 @@ private struct SnapshotOutputView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         outputContent
                             .foregroundStyle(appearance.foreground)
-                            .font(.system(.body, design: .monospaced))
+                            .font(.system(size: fontSize, design: .monospaced))
                             .fixedSize(horizontal: true, vertical: false)
                             .padding()
                         Color.clear.frame(height: 1).id("snapshot-end")
